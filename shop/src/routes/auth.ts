@@ -186,6 +186,9 @@ authRouter.post('/two-factor/enable', requireAdmin, async (req: AuthedRequest, r
 authRouter.post('/two-factor/disable', requireAdmin, async (req: AuthedRequest, res) => {
   const { password } = z.object({ password: z.string().min(1).max(200) }).strict().parse(req.body);
   const db = getDb();
+  if (!req.staff!.twoFactor) throw conflict('Two-step sign-in is off', 'TWO_FACTOR_OFF');
+  if (ADMIN_ROLES.includes(req.staff!.role) && (await getSettings(db)).twoFactorForAdmins)
+    throw conflict('Two-step sign-in is required for administrators and cannot be turned off', 'TWO_FACTOR_MANDATORY');
   const tv = await db.tx(async (t) => {
     await passwordCheck(t, req.staff!.id, password);
     const v = await t.value<number>(

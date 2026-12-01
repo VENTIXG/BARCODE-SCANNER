@@ -20,7 +20,7 @@ import { encrypt } from '../lib/secrets.js';
 import { backupDir, backupDue, backupKeep, backupPath, listBackups, runBackup } from '../lib/backup.js';
 import { publicBase } from '../lib/publicUrl.js';
 import { sniffImage } from '../lib/images.js';
-import { actorOf, requirePermission, type AuthedRequest } from '../middleware/auth.js';
+import { ADMIN_ROLES, actorOf, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { passwordSchema } from './auth.js';
 
 export const adminRouter = Router();
@@ -427,6 +427,9 @@ adminRouter.get('/settings', requirePermission('dashboard.view'), async (_req, r
 
 adminRouter.put('/settings', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
   const patch = settingsSchema.partial().strict().parse(req.body);
+  // Whoever requires it uses it first: otherwise they would lock themselves out of the admin.
+  if (patch.twoFactorForAdmins && ADMIN_ROLES.includes(req.staff!.role) && !req.staff!.twoFactor)
+    throw badRequest('Turn on two-step sign-in for your own account first', 'TWO_FACTOR_SELF_FIRST');
   const saved = await getDb().tx(async (t) => {
     const s = await saveSettings(t, patch);
     await audit(t, actorOf(req), 'SETTINGS.UPDATE', 'settings', undefined, patch);

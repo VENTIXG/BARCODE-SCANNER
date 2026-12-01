@@ -170,23 +170,39 @@ describe('setting it up and signing in', () => {
 });
 
 describe('the owner requires it for administrators', () => {
-  it('an administrator without it can only set it up; other staff are not affected', async () => {
+  it('only an administrator who uses it can require it (otherwise they would lock themselves out)', async () => {
     owner = await login(app, 'owner@example.com', 'Owner-Passw0rd');
+    const refused = await owner.put('/api/admin/settings', { twoFactorForAdmins: true });
+    expect(refused.status).toBe(400);
+    expect(refused.body.error.code).toBe('TWO_FACTOR_SELF_FIRST');
+    expect((await owner.put('/api/admin/settings', { twoFactorForAdmins: false })).status).toBe(200);
+    const s = (await owner.post('/api/admin/auth/two-factor/setup', { password: 'Owner-Passw0rd' })).body.data.secret;
+    expect((await owner.post('/api/admin/auth/two-factor/enable', { code: code(s) })).status).toBe(200);
+    expect((await owner.put('/api/admin/settings', { twoFactorForAdmins: true })).status).toBe(200);
+  });
+
+  it('an administrator without it can only set it up; other staff are not affected', async () => {
     await owner.post('/api/admin/users', { email: 'orders@example.com', fullName: 'O', role: 'ORDER_MANAGER', password: 'Temp-pass-123' });
     const o = await login(app, 'orders@example.com', 'Temp-pass-123');
     await o.post('/api/admin/auth/change-password', { currentPassword: 'Temp-pass-123', newPassword: 'Orders-pass-1234' });
     const orders = await login(app, 'orders@example.com', 'Orders-pass-1234');
-    expect((await owner.put('/api/admin/settings', { twoFactorForAdmins: true })).status).toBe(200);
-    const blocked = await owner.get('/api/admin/dashboard');
+    await owner.post('/api/admin/users', { email: 'admin2@example.com', fullName: 'A2', role: 'ADMIN', password: 'Temp-pass-123' });
+    const a = await login(app, 'admin2@example.com', 'Temp-pass-123');
+    await a.post('/api/admin/auth/change-password', { currentPassword: 'Temp-pass-123', newPassword: 'Admin2-pass-1234' });
+    const admin2 = await login(app, 'admin2@example.com', 'Admin2-pass-1234');
+    const blocked = await admin2.get('/api/admin/dashboard');
     expect(blocked.status).toBe(403);
     expect(blocked.body.error.code).toBe('TWO_FACTOR_REQUIRED');
-    expect((await owner.get('/api/admin/auth/me')).body.data).toMatchObject({ twoFactor: false, twoFactorRequired: true });
+    expect((await admin2.get('/api/admin/auth/me')).body.data).toMatchObject({ twoFactor: false, twoFactorRequired: true });
     expect((await orders.get('/api/admin/orders')).status).toBe(200);
     // Setting it up opens the admin again.
-    const s = (await owner.post('/api/admin/auth/two-factor/setup', { password: 'Owner-Passw0rd' })).body.data.secret;
-    const on = await owner.post('/api/admin/auth/two-factor/enable', { code: code(s) });
-    expect(on.status).toBe(200);
-    expect((await owner.get('/api/admin/dashboard')).status).toBe(200);
+    const s = (await admin2.post('/api/admin/auth/two-factor/setup', { password: 'Admin2-pass-1234' })).body.data.secret;
+    expect((await admin2.post('/api/admin/auth/two-factor/enable', { code: code(s) })).status).toBe(200);
+    expect((await admin2.get('/api/admin/dashboard')).status).toBe(200);
+    // While it is required, it cannot be turned off.
+    const off = await admin2.post('/api/admin/auth/two-factor/disable', { password: 'Admin2-pass-1234' });
+    expect(off.status).toBe(409);
+    expect(off.body.error.code).toBe('TWO_FACTOR_MANDATORY');
   });
 
   it('an administrator resets it for someone who lost the phone: their sessions end', async () => {

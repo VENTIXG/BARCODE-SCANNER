@@ -520,6 +520,22 @@ export const migrations: Migration[] = [
     INSERT INTO shop_sync_state (key, value) VALUES ('snapshot_requested', ims_now());
     `,
   },
+  {
+    version: 104,
+    name: 'two_factor',
+    sql: /* sql */ `
+    -- Two-step sign-in (lib/totp.ts): the authenticator secret (encrypted, lib/secrets.ts), when
+    -- it was turned on (NULL: off; a secret may wait for its first code), the last time step used
+    -- (a code works once), the hashes of the unused recovery codes (a JSON array, as text like
+    -- every JSON value here), and wrong codes in a row with the time they lock the account until.
+    ALTER TABLE users ADD COLUMN totp_secret_enc TEXT;
+    ALTER TABLE users ADD COLUMN totp_enabled_at TEXT;
+    ALTER TABLE users ADD COLUMN totp_last_step BIGINT;
+    ALTER TABLE users ADD COLUMN recovery_codes TEXT NOT NULL DEFAULT '[]';
+    ALTER TABLE users ADD COLUMN failed_codes INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN codes_locked_until TEXT;
+    `,
+  },
 ];
 
 /** Newest schema this version of the program knows. */

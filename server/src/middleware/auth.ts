@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.js';
-import { getDb } from '../db/index.js';
+import { getDb, getSetting } from '../db/index.js';
 import type { Actor } from '../lib/audit.js';
 import { HttpError, forbidden } from '../lib/errors.js';
 import { can, type Permission, type Role } from '../lib/permissions.js';
@@ -17,7 +17,13 @@ export interface AuthUser {
   is_active: number;
   token_version: number;
   must_change_password: number;
+  /** 1 when the user signs in with a code from an authenticator app too (routes/auth.ts). */
+  two_factor: number;
 }
+
+/** The columns of AuthUser, for queries that load a signed-in user. */
+export const AUTH_USER_COLS =
+  'id, username, full_name, email, role, is_active, token_version, must_change_password, (totp_enabled_at IS NOT NULL) AS two_factor';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -61,12 +67,12 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
   } catch {
     return next(new HttpError(401, 'Session expired, please sign in again', 'UNAUTHENTICATED'));
   }
+  // Only what issueSession signs: no other kind of token (with an audience) counts as a session.
+  if (typeof payload.sub !== 'number' || typeof payload.tv !== 'number' || 'aud' in payload)
+    return next(new HttpError(401, 'Session expired, please sign in again', 'UNAUTHENTICATED'));
   let user: AuthUser | undefined;
   try {
-    user = await getDb().get<AuthUser>(
-      'SELECT id, username, full_name, email, role, is_active, token_version, must_change_password FROM users WHERE id = ?',
-      payload.sub,
-    );
+    user = await getDb().get<AuthUser>(`SELECT ${AUTH_USER_COLS} FROM users WHERE id = ?`, payload.sub);
   } catch (e) {
     return next(e);
   }
@@ -83,6 +89,32 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
 export function requirePasswordChanged(req: Request, _res: Response, next: NextFunction) {
   if (req.user?.must_change_password)
     return next(new HttpError(403, 'Change your temporary password to continue', 'PASSWORD_CHANGE_REQUIRED'));
+  next();
+}
+
+/** Settings → Security: who must use two-step sign-in ('none', 'admins', or 'managers' = admins and managers). */
+export const TWO_FACTOR_LEVELS = ['none', 'admins', 'managers'] as const;
+export type TwoFactorLevel = (typeof TWO_FACTOR_LEVELS)[number];
+
+export function twoFactorRequiredFor(role: Role, level: string): boolean {
+  if (level === 'admins') return role === 'ADMIN';
+  if (level === 'managers') return role === 'ADMIN' || role === 'MANAGER';
+  return false;
+}
+
+/**
+ * When two-step sign-in is required for the user's role and is not set up yet, the account can
+ * only set it up (and sign out): /api/auth is mounted before this.
+ */
+export async function requireTwoFactorSetUp(req: Request, _res: Response, next: NextFunction) {
+  const u = req.user;
+  if (!u || u.two_factor || u.role === 'WAREHOUSE_USER') return next();
+  try {
+    if (twoFactorRequiredFor(u.role, await getSetting('two_factor_required')))
+      return next(new HttpError(403, 'Set up two-step sign-in to continue', 'TWO_FACTOR_REQUIRED'));
+  } catch (e) {
+    return next(e);
+  }
   next();
 }
 

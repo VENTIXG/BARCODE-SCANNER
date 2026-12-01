@@ -25,13 +25,25 @@
     deactivation (token version).
 - CSRF: changing requests need the `X-Shop-CSRF` header, which a cross-site page cannot send.
 - Login:
-  - lockout after 5 failures for 15 minutes;
+  - lockout after 5 failures for 15 minutes (passwords and codes together);
   - the same answer for an unknown e-mail and a wrong password;
-  - rate limit.
+  - rate limit (failures only).
+- Two-step sign-in (TOTP, RFC 6238), set up under *Account* with a QR code:
+  - after the password there is only a 5-minute ticket (its own JWT audience), never a session;
+  - each code works once (the last time step used is remembered), one step of clock drift
+    either side;
+  - 10 one-time recovery codes, stored hashed; the secret is stored encrypted (below);
+  - turning it on ends the user's other sessions; turning it off or making new recovery codes
+    needs the password;
+  - *Settings → Security* can require it for administrators: an administrator without it can
+    only set it up (`403 TWO_FACTOR_REQUIRED`). Only an administrator who uses it can require
+    it, and while it is required it cannot be turned off;
+  - a lost phone: another administrator resets it under *Users*, or on the server
+    `node shop/dist/cli.js reset-two-factor <email>`.
 - Passwords: temporary passwords allow only changing them; minimum length and letters + digits.
 - Permissions are enforced on the server for every route, never only by hiding buttons.
 
-**Secrets entered in the admin** (the mail password, warehouse keys)
+**Secrets entered in the admin** (the mail password, warehouse keys, authenticator secrets)
 - Encrypted at rest with AES-256-GCM. The key is `SHOP_SECRETS_KEY`, or one derived from
   `SHOP_JWT_SECRET` (HKDF).
 - A changed key makes them unreadable: the admin then asks for them again. Nothing else is
@@ -75,6 +87,16 @@
 - Parameterised SQL everywhere.
 - Image type is checked from the file's bytes, not the browser's claim; 8 MB limit.
 
+**Checked on every change (CI)**
+- `npm audit` of the production dependencies (moderate and above fail the build), for the
+  whole repository and for the Windows app.
+- CodeQL static analysis: high and critical findings fail the build. The accepted ones are
+  listed with their reasons in `.github/codeql-accepted.tsv`.
+- OWASP ZAP baseline scan of the shop running in Docker: any failure fails the build. A full
+  active scan was run by hand on 2026-12-01: 0 failures, 113 checks passed.
+- A test that requests every admin route as every role and without a session, and hostile
+  input tests (SQL, path traversal, mass assignment, oversized and malformed bodies).
+
 **Other**
 - Money in exact decimals.
 - Database errors are mapped to 400/409 without internals.
@@ -110,6 +132,4 @@
 
 ## Still to do (before going live)
 
-- Multi-factor authentication for administrators.
-- Dependency scanning in CI for the shop workspace (`npm audit` runs for the whole lockfile).
-- An external security review (penetration test) of the deployed shop.
+- An external security review (penetration test) of the deployed shop, on its real domain.

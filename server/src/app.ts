@@ -7,7 +7,7 @@ import { publish, subscribe } from './lib/events.js';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { appVersion, config } from './config.js';
-import { requireAuth, requirePasswordChanged, requirePermission, sameOrigin } from './middleware/auth.js';
+import { requireAuth, requirePasswordChanged, requirePermission, requireTwoFactorSetUp, sameOrigin } from './middleware/auth.js';
 import { badRequest } from './lib/errors.js';
 import { hasNul } from './lib/http.js';
 import { getDb } from './db/index.js';
@@ -92,8 +92,9 @@ export function createApp() {
     next();
   });
 
-  // Everything below requires a signed-in user, who is not on a temporary password.
-  api.use(requireAuth, requirePasswordChanged);
+  // Everything below requires a signed-in user, who is not on a temporary password and has set
+  // up two-step sign-in when the settings require it for their role.
+  api.use(requireAuth, requirePasswordChanged, requireTwoFactorSetUp);
 
   api.get('/events', (req, res) => {
     res.set({

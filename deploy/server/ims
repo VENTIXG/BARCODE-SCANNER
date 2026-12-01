@@ -7,6 +7,7 @@
 #   ims backup                  back up the database now
 #   ims restore <file>          replace the data with a backup (the current data is kept as a copy)
 #   ims reset-password <user>   new temporary password, e.g. for a locked-out administrator
+#   ims reset-two-factor <user> turn off two-step sign-in (phone and recovery codes lost)
 #   ims offsite                 set up copies of the backups in cloud storage (S3-compatible)
 #   ims auto-update on [HH:MM] | off
 #   ims psql                    SQL console of the database (for support)
@@ -634,6 +635,12 @@ cmd_reset_password() {
   app_cli reset-password "$1"
 }
 
+cmd_reset_two_factor() {
+  need_root reset-two-factor
+  [[ -n "${1:-}" ]] || die "Χρήση: sudo ims reset-two-factor <όνομα χρήστη>"
+  app_cli reset-two-factor "$1"
+}
+
 has_tty() { (exec </dev/tty) 2>/dev/null; }
 
 ask() { # PROMPT [default] -> REPLY
@@ -795,6 +802,7 @@ case "${1:-help}" in
   backup) cmd_backup ;;
   restore) shift; cmd_restore "${1:-}" ;;
   reset-password) shift; cmd_reset_password "${1:-}" ;;
+  reset-two-factor) shift; cmd_reset_two_factor "${1:-}" ;;
   offsite) cmd_offsite ;;
   auto-update) shift; cmd_auto_update "$@" ;;
   logs) dc logs -f --tail 200 app ;;
@@ -823,6 +831,6 @@ case "${1:-help}" in
   bootstrap) shift; cmd_bootstrap "${1:-}" ;;
   render-status) status_render ;;
   version) env_get IMS_VERSION ;;
-  help | -h | --help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//' ;;
+  help | -h | --help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' ;;
   *) die "Άγνωστη εντολή: $1 (δείτε: ims help)" ;;
 esac

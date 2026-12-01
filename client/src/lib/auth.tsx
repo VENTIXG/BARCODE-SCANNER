@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, setUnauthorizedHandler } from './api';
+import { api, setAccountActionHandler, setUnauthorizedHandler } from './api';
 import { setCurrency } from './format';
 import type { AppSettings, User } from './types';
 
@@ -8,7 +8,10 @@ interface AuthState {
   user: User | null;
   settings: AppSettings;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  /** Signs in, or returns the ticket for the second step (a code) when two-step sign-in is on. */
+  login: (username: string, password: string) => Promise<{ ticket: string } | null>;
+  /** The second step: a code from the authenticator app or a recovery code. */
+  verifyCode: (ticket: string, code: string) => Promise<void>;
   logout: () => Promise<void>;
   refresh: () => Promise<void>;
   can: (permission: string) => boolean;
@@ -41,12 +44,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(null);
       qc.clear();
     });
+    setAccountActionHandler(() => void refresh());
     void refresh();
   }, [refresh, qc]);
 
   const login = useCallback(
     async (username: string, password: string) => {
-      await api.post('/auth/login', { username, password });
+      const res = await api.post<{ data: { secondStep?: boolean; ticket?: string } }>('/auth/login', { username, password });
+      if (res.data.secondStep && res.data.ticket) return { ticket: res.data.ticket };
+      await refresh();
+      return null;
+    },
+    [refresh],
+  );
+
+  const verifyCode = useCallback(
+    async (ticket: string, code: string) => {
+      await api.post('/auth/login/verify', { ticket, code });
       await refresh();
     },
     [refresh],
@@ -61,8 +75,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const can = useCallback((p: string) => Boolean(user?.permissions.includes(p)), [user]);
 
   const value = useMemo(
-    () => ({ user, settings, loading, login, logout, refresh, can }),
-    [user, settings, loading, login, logout, refresh, can],
+    () => ({ user, settings, loading, login, verifyCode, logout, refresh, can }),
+    [user, settings, loading, login, verifyCode, logout, refresh, can],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

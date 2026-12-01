@@ -9,6 +9,7 @@ import { errMsg } from '../lib/queries';
 import { beep, setSoundEnabled, soundEnabled } from '../lib/scanner';
 import { useTheme } from '../lib/theme';
 import { BackupsCard } from '../components/BackupsCard';
+import { SecurityCard } from '../components/SecurityCard';
 import { ShopSyncCard } from '../components/ShopSyncCard';
 import { UpdatesCard } from '../components/UpdatesCard';
 import { Button, Card, CardHeader, Checkbox, ErrorBox, Field, Input, PageHeader, Segmented } from '../components/ui';
@@ -148,6 +149,7 @@ export default function Settings() {
               </form>
             </Card>
           )}
+          {settings.data && <SecurityCard level={settings.data.two_factor_required ?? 'none'} />}
           <ShopSyncCard />
           <BackupsCard />
           <UpdatesCard />

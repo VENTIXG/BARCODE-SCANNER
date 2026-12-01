@@ -240,6 +240,7 @@ check "and must be changed" bash -c "curl -sk --noproxy '*' -b $COOKIES --resolv
 check "nothing else opens before the change" test "$(api /products -o /dev/null -w '%{http_code}')" == 403
 code="$(api /auth/change-password -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"currentPassword\":\"$temp\",\"newPassword\":\"$ADMIN_PASSWORD\"}")"
 check "the admin chooses a password and works again" test "$code/$(stock_of_test_product)" == "200/42"
+check "reset-two-factor reaches the app (nothing to turn off here)" bash -c "ims reset-two-factor admin | grep -q 'not on for admin'"
 
 step "Manual rollback to $V1"
 IMS_FORCE=1 ims rollback

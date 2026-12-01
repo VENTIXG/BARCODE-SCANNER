@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, ShieldCheck } from 'lucide-react';
+import { Pencil, Plus, ShieldCheck, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/auth';
@@ -8,9 +8,9 @@ import { fmtDateTime } from '../lib/format';
 import { useT } from '../lib/i18n';
 import { errMsg } from '../lib/queries';
 import type { Role, UserRow } from '../lib/types';
-import { Badge, Button, Card, Checkbox, ErrorBox, Field, IconButton, Input, LoadingBlock, Modal, PageHeader, Select, Table, Td, Th } from '../components/ui';
+import { Badge, Button, Card, Checkbox, ConfirmDialog, ErrorBox, Field, IconButton, Input, LoadingBlock, Modal, PageHeader, Select, Table, Td, Th } from '../components/ui';
 
-type Form = { id?: number; username: string; fullName: string; email: string; role: Role; isActive: boolean; password: string };
+type Form = { id?: number; username: string; fullName: string; email: string; role: Role; isActive: boolean; password: string; twoFactor?: boolean };
 
 const ROLE_INFO: Record<Role, { label: string; desc: string; tone: 'brand' | 'ok' | 'neutral' }> = {
   ADMIN: { label: 'Administrator', desc: 'Full access, including users and settings.', tone: 'brand' },
@@ -31,6 +31,19 @@ export default function Users() {
       return id ? api.put(`/users/${id}`, body) : api.post('/users', body);
     },
     onSuccess: () => (toast.success(t('User saved')), setForm(null), void qc.invalidateQueries({ queryKey: ['users'] })),
+  });
+
+  // Someone lost the phone and the recovery codes: two-step sign-in off, they set it up again.
+  const [resetFor, setResetFor] = useState<Form | null>(null);
+  const resetTwoFactor = useMutation({
+    mutationFn: (id: number) => api.post(`/users/${id}/reset-two-factor`),
+    onSuccess: () => {
+      toast.success(t('Two-step sign-in turned off. The user sets it up again after signing in.'));
+      setResetFor(null);
+      setForm((f) => f && { ...f, twoFactor: false });
+      void qc.invalidateQueries({ queryKey: ['users'] });
+    },
+    onError: (e) => toast.error(errMsg(e)),
   });
 
   const set = (k: keyof Form) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => setForm((f) => f && { ...f, [k]: e.target.value });
@@ -82,11 +95,22 @@ export default function Users() {
                   <Td><Badge tone={ROLE_INFO[u.role].tone}>{t(ROLE_INFO[u.role].label)}</Badge></Td>
                   <Td className="hidden text-fg-2 md:table-cell">{u.email ?? '—'}</Td>
                   <Td className="hidden text-xs lg:table-cell">{fmtDateTime(u.last_login_at)}</Td>
-                  <Td>{u.is_active ? <Badge tone="ok">{t('Active')}</Badge> : <Badge>{t('Disabled')}</Badge>}</Td>
+                  <Td>
+                    <div className="flex flex-wrap gap-1">
+                      {u.is_active ? <Badge tone="ok">{t('Active')}</Badge> : <Badge>{t('Disabled')}</Badge>}
+                      {Boolean(u.two_factor) && (
+                        <Badge tone="brand" icon={<Smartphone className="size-3" />}>
+                          <span title={t('Two-step sign-in is on')}>2FA</span>
+                        </Badge>
+                      )}
+                    </div>
+                  </Td>
                   <Td align="right">
                     <IconButton
                       label={t('Edit')}
-                      onClick={() => setForm({ id: u.id, username: u.username, fullName: u.full_name, email: u.email ?? '', role: u.role, isActive: Boolean(u.is_active), password: '' })}
+                      onClick={() =>
+                        setForm({ id: u.id, username: u.username, fullName: u.full_name, email: u.email ?? '', role: u.role, isActive: Boolean(u.is_active), password: '', twoFactor: Boolean(u.two_factor) })
+                      }
                     >
                       <Pencil className="size-4" />
                     </IconButton>
@@ -129,11 +153,33 @@ export default function Users() {
             <div className="sm:col-span-2">
               <Checkbox checked={form.isActive} onChange={(v) => setForm({ ...form, isActive: v })} label={t('Account active')} description={t('Disabled users cannot sign in; their history is kept.')} />
             </div>
+            {form.id && form.twoFactor && form.id !== me?.id && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface-2 p-3 sm:col-span-2">
+                <Smartphone className="size-5 shrink-0 text-brand-fg" />
+                <div className="min-w-0 flex-1 text-sm">
+                  <div className="font-medium">{t('Two-step sign-in is on')}</div>
+                  <div className="text-xs text-muted">{t('Lost phone and recovery codes? Turn it off; they set it up again after signing in.')}</div>
+                </div>
+                <Button size="sm" variant="danger" onClick={() => setResetFor(form)}>
+                  {t('Turn off')}
+                </Button>
+              </div>
+            )}
             <div className="sm:col-span-2"><ErrorBox error={save.error ? errMsg(save.error) : null} /></div>
             <button type="submit" hidden />
           </form>
         )}
       </Modal>
+      <ConfirmDialog
+        open={Boolean(resetFor)}
+        title={t('Turn off two-step sign-in?')}
+        message={t('{user} will sign in with the password only, until they set it up again. Their open sessions end.', { user: resetFor?.username ?? '' })}
+        confirmLabel={t('Turn off')}
+        tone="danger"
+        loading={resetTwoFactor.isPending}
+        onConfirm={() => resetFor?.id && resetTwoFactor.mutate(resetFor.id)}
+        onClose={() => setResetFor(null)}
+      />
     </div>
   );
 }

@@ -23,6 +23,10 @@ export function qs(params?: Query): string {
 
 let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (fn: () => void) => (onUnauthorized = fn);
+/** The account must do something first (choose a password, set up two-step sign-in): reload it. */
+let onAccountAction: (() => void) | null = null;
+export const setAccountActionHandler = (fn: () => void) => (onAccountAction = fn);
+const ACCOUNT_ACTIONS = new Set(['PASSWORD_CHANGE_REQUIRED', 'TWO_FACTOR_REQUIRED']);
 
 export interface RequestOptions {
   /** Retry network errors and gateway timeouts with the same body (use with an idempotency key). */
@@ -61,6 +65,7 @@ async function request<T>(method: string, url: string, body?: unknown, opts: Req
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       if (res.status === 401 && !url.startsWith('/auth/login')) onUnauthorized?.();
+      if (res.status === 403 && ACCOUNT_ACTIONS.has(data?.error?.code)) onAccountAction?.();
       throw new ApiError(res.status, translate(data?.error?.message ?? res.statusText), data?.error?.code, data?.error?.details);
     }
     return data as T;

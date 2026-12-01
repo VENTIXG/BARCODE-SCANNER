@@ -17,6 +17,12 @@ export interface User {
   email: string | null;
   role: Role;
   mustChangePassword: boolean;
+  /** Signs in with a code from an authenticator app too. */
+  twoFactor: boolean;
+  /** The settings require two-step sign-in for this user's role (from /auth/me). */
+  twoFactorRequired?: boolean;
+  /** Unused recovery codes, when two-step sign-in is on (from /auth/me). */
+  recoveryCodesLeft?: number | null;
   permissions: string[];
 }
 
@@ -179,4 +185,6 @@ export interface UserRow {
   is_active: number;
   last_login_at: string | null;
   created_at: string;
+  /** 1 when two-step sign-in is on. */
+  two_factor: number;
 }

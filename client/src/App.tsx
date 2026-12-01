@@ -6,6 +6,7 @@ import { useAuth } from './lib/auth';
 import { useT } from './lib/i18n';
 import { LoginPage } from './pages/Login';
 import { PasswordRequired } from './pages/PasswordRequired';
+import { TwoFactorRequired } from './pages/TwoFactorRequired';
 
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Products = lazy(() => import('./pages/Products'));
@@ -52,6 +53,15 @@ export function App() {
       <Routes>
         <Route path="/login" element={<Navigate to="/" replace />} />
         <Route path="*" element={<PasswordRequired />} />
+      </Routes>
+    );
+
+  // Two-step sign-in required for this role and not set up yet (the server enforces it too).
+  if (user.twoFactorRequired && !user.twoFactor)
+    return (
+      <Routes>
+        <Route path="/login" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<TwoFactorRequired />} />
       </Routes>
     );
 

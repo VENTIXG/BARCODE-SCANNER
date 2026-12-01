@@ -2,7 +2,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getDb, getDefaultWarehouseId, nowIso } from '../db/index.js';
-import { actorOf, requirePermission } from '../middleware/auth.js';
+import { TWO_FACTOR_LEVELS, actorOf, requirePermission, twoFactorRequiredFor } from '../middleware/auth.js';
 import { audit, diff } from '../lib/audit.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { checkWritableDir, runBackup } from '../lib/backup.js';
@@ -304,8 +304,12 @@ settingsRouter.put('/', requirePermission('settings.manage'), async (req, res) =
       backup_keep: z.coerce.number().int().min(1).max(365).transform(String).optional(),
       /** Empty string = default folder inside the data directory. */
       backup_dir: z.string().trim().max(500).optional(),
+      two_factor_required: z.enum(TWO_FACTOR_LEVELS).optional(),
     })
     .parse(req.body);
+  // Whoever requires it uses it first: otherwise they would lock themselves out of the settings.
+  if (body.two_factor_required && twoFactorRequiredFor(req.user!.role, body.two_factor_required) && !req.user!.two_factor)
+    throw badRequest('Turn on two-step sign-in for your own account first (My account)', 'TWO_FACTOR_SELF_FIRST');
   if (body.backup_dir) {
     const problem = checkWritableDir(body.backup_dir);
     if (problem) throw badRequest(problem, 'BACKUP_DIR');

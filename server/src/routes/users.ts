@@ -10,7 +10,8 @@ import { ROLES } from '../lib/permissions.js';
 
 export const usersRouter = Router();
 
-const USER_COLS = 'id, username, full_name, email, role, is_active, last_login_at, created_at, updated_at';
+const USER_COLS =
+  'id, username, full_name, email, role, is_active, last_login_at, created_at, updated_at, (totp_enabled_at IS NOT NULL) AS two_factor';
 
 const baseUser = z.object({
   username: z
@@ -106,6 +107,37 @@ usersRouter.put('/:id', async (req, res) => {
         newValue: d.newValue,
       });
     }
+  });
+  res.json({ data: await db.get(`SELECT ${USER_COLS} FROM users WHERE id = ?`, id) });
+});
+
+/**
+ * For someone who lost their phone and their recovery codes: two-step sign-in is turned off and
+ * their sessions end; they set it up again from My account. Your own: My account.
+ */
+usersRouter.post('/:id/reset-two-factor', async (req, res) => {
+  const db = getDb();
+  const id = idParam(req.params.id);
+  if (id === req.user!.id) throw badRequest('Turn off your own two-step sign-in from My account', 'OWN_ACCOUNT');
+  await db.tx(async (t) => {
+    const user = await t.get<{ username: string; two_factor: number }>(
+      'SELECT username, (totp_enabled_at IS NOT NULL) AS two_factor FROM users WHERE id = ? FOR UPDATE',
+      id,
+    );
+    if (!user) throw notFound('User not found');
+    if (!user.two_factor) throw conflict('Two-step sign-in is off', 'TWO_FACTOR_OFF');
+    await t.run(
+      `UPDATE users SET totp_secret_enc = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes = '[]',
+              failed_codes = 0, codes_locked_until = NULL, token_version = token_version + 1, updated_at = ? WHERE id = ?`,
+      nowIso(),
+      id,
+    );
+    await audit(t, actorOf(req), {
+      action: 'USER.TWO_FACTOR_RESET',
+      entityType: 'user',
+      entityId: id,
+      description: `${req.user!.username} turned off two-step sign-in for ${user.username} (to set it up again).`,
+    });
   });
   res.json({ data: await db.get(`SELECT ${USER_COLS} FROM users WHERE id = ?`, id) });
 });

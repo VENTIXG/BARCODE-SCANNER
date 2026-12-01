@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { Button, Card, Field, Input, Select, Spinner, Textarea } from '../../lib/ui';
 import { PageTitle } from '../App';
-import { useCan } from '../session';
+import { useCan, useMe } from '../session';
 import { BackupsCard } from './Backups';
 import { EmailSettings } from './EmailSettings';
 
@@ -39,6 +39,7 @@ const PAGES: [string, string][] = [
 export function SettingsPage() {
   const qc = useQueryClient();
   const can = useCan();
+  const me = useMe();
   const s = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/api/admin/settings') });
   const [f, setF] = useState<Settings | null>(null);
   useEffect(() => setF(s.data ?? null), [s.data]);
@@ -97,10 +98,20 @@ export function SettingsPage() {
         {can('settings.manage') && <BackupsCard />}
         <Card title="Ασφάλεια">
           <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" className="mt-1" checked={f.twoFactorForAdmins} onChange={(e) => set('twoFactorForAdmins', e.target.checked)} />
+            <input
+              type="checkbox"
+              className="mt-1"
+              checked={f.twoFactorForAdmins}
+              disabled={!me.twoFactor && !f.twoFactorForAdmins}
+              onChange={(e) => set('twoFactorForAdmins', e.target.checked)}
+            />
             <span>
               Υποχρεωτικός διπλός έλεγχος σύνδεσης για τους διαχειριστές
-              <span className="mt-1 block text-xs text-muted">Πριν το ενεργοποιήσετε, ρυθμίστε τον δικό σας (Λογαριασμός, κάτω αριστερά). Όποιος διαχειριστής δεν τον έχει θα κληθεί να τον ρυθμίσει στην επόμενη σύνδεση.</span>
+              <span className="mt-1 block text-xs text-muted">
+                {me.twoFactor
+                  ? 'Όποιος διαχειριστής δεν τον έχει θα κληθεί να τον ρυθμίσει στην επόμενη σύνδεση, πριν από οτιδήποτε άλλο.'
+                  : 'Ενεργοποιήστε πρώτα τον δικό σας διπλό έλεγχο (Λογαριασμός, κάτω αριστερά): αλλιώς δεν θα μπορούσατε να μπείτε ούτε εσείς.'}
+              </span>
             </span>
           </label>
         </Card>

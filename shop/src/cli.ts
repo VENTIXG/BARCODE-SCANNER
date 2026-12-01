@@ -5,6 +5,7 @@
  *   create-admin key         a warehouse key id and secret for WAREHOUSE_KEYS
  *   backup                   a backup now, into SHOP_BACKUP_DIR
  *   restore <file> [--yes]   replace all data with a backup (the current data is backed up first)
+ *   reset-two-factor <email> turn off two-step sign-in of a staff account (phone and recovery codes lost)
  *
  * During development: npm run create-admin -w shop -- <email>, npm run cli -w shop -- restore <file>.
  * With the built-in database (SHOP_DATA_DIR), stop the shop before a restore.
@@ -16,7 +17,7 @@ import bcrypt from 'bcryptjs';
 
 const [command, arg, ...rest] = process.argv.slice(2);
 const usage = () => {
-  console.error('Usage: create-admin <email> | create-admin key | backup | restore <file> [--yes]');
+  console.error('Usage: create-admin <email> | create-admin key | backup | restore <file> [--yes] | reset-two-factor <email>');
   process.exit(2);
 };
 const ask = async (question: string) => {
@@ -33,7 +34,7 @@ if (command === 'create-admin' && arg === 'key') {
   console.log(`Warehouse: Settings → E-shop: key id ${id}, secret ${secret}`);
   process.exit(0);
 }
-if (!['create-admin', 'backup', 'restore'].includes(command ?? '') || (command !== 'backup' && !arg)) usage();
+if (!['create-admin', 'backup', 'restore', 'reset-two-factor'].includes(command ?? '') || (command !== 'backup' && !arg)) usage();
 
 const { initDb, closeDb } = await import('./db/index.js');
 const db = await initDb();
@@ -52,6 +53,32 @@ if (command === 'create-admin') {
     await bcrypt.hash(password, 12),
   );
   console.log(`Administrator ${arg} is ready.`);
+}
+
+if (command === 'reset-two-factor') {
+  const u = await db.get<{ id: number; email: string; two_factor: boolean }>(
+    'SELECT id, email::text AS email, totp_enabled_at IS NOT NULL AS two_factor FROM users WHERE email = ?',
+    arg,
+  );
+  if (!u) {
+    console.error(`No staff account ${arg}`);
+    await closeDb();
+    process.exit(2);
+  }
+  if (!u.two_factor) console.log(`Two-step sign-in is not on for ${u.email}: nothing to do.`);
+  else {
+    const { audit } = await import('./lib/audit.js');
+    await db.tx(async (t) => {
+      await t.run(
+        `UPDATE users SET totp_secret_enc = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes = '[]',
+                token_version = token_version + 1, updated_at = now() WHERE id = ?`,
+        u.id,
+      );
+      await audit(t, null, 'USER.TWO_FACTOR_RESET', 'user', u.id, { from: 'command line' });
+    });
+    console.log(`Two-step sign-in of ${u.email} was turned off and their sessions ended.`);
+    console.log('They sign in with the password only, and set it up again under Account.');
+  }
 }
 
 if (command === 'backup') {

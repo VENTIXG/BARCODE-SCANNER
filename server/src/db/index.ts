@@ -24,6 +24,8 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
   backup_dir: '',
   backup_keep: '30',
   last_backup_at: '',
+  /** Who must sign in with a code from an authenticator app too: none, admins, managers (and admins). */
+  two_factor_required: 'none',
 };
 
 export const defaultBackupDir = () => path.join(config.dataDir, 'backups');

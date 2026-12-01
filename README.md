@@ -98,11 +98,13 @@ TEST_DATABASE_URL=postgres://postgres:pw@localhost:5432/postgres npm test   # th
 npm run typecheck
 npm run build && npm run e2e   # browsers: two PCs on one server (live updates, reconnect), typing in every form,
                                # supplier invoices, Excel import, every screen for every role on desktop and phone,
-                               # and a whole warehouse day (create, edit, count, Excel, invoice, export, compare)
+                               # a whole warehouse day (create, edit, count, Excel, invoice, export, compare),
+                               # two-step sign-in (set-up, codes, recovery codes, required for a role, reset)
 npm run stage --prefix desktop && npm run e2e:desktop   # the Electron app: start screen, server/offline/local modes
 npm run test:server-lifecycle  # Docker: install.sh, update, broken update with automatic rollback, backup/restore,
                                # update of a 1.2.0 server (SQLite) to this version and back
-deploy/test/shop-docker.sh     # the e-shop in Docker: PostgreSQL, backups and restore, HTTPS (Caddy)
+deploy/test/shop-docker.sh     # the e-shop in Docker: PostgreSQL, backups and restore, HTTPS (Caddy);
+                               # ZAP=1 also scans it with OWASP ZAP (any failure fails)
 npx tsx e2e/perf.mts 10000     # performance: 10,000-product import/export, search, scans, a crash during an import
 ```
 
@@ -211,17 +213,24 @@ UI work only (every stock row and transaction already carries `warehouse_id`).
 ### Security
 
 - Passwords hashed with bcrypt; login rate-limited; constant-time path for unknown users.
-- Session: signed JWT in an `httpOnly`, `SameSite=Strict` cookie (`COOKIE_SECURE=true` over HTTPS). The user is re-loaded on every request, so disabled users / role changes take effect immediately.
+- Two-step sign-in (TOTP, RFC 6238: Google/Microsoft Authenticator, 1Password …), set up under *My account* with a QR code:
+  - between the password and the code there is only a 5-minute ticket, signed with its own key, which never works as a session;
+  - each code works once; 5 wrong codes stop the account's codes for 15 minutes;
+  - 10 one-time recovery codes, stored hashed; the authenticator secret is stored encrypted (AES-256-GCM, `SECRETS_KEY` or a key derived from the JWT secret);
+  - *Settings → Security* can require it for administrators, or administrators and managers (never for warehouse staff on shared scanners): they can do nothing else until it is set up (`403 TWO_FACTOR_REQUIRED`);
+  - a lost phone: an administrator turns it off under *Users*, or on the server `sudo ims reset-two-factor <user>`.
+- Session: signed JWT in an `httpOnly`, `SameSite=Strict` cookie (`COOKIE_SECURE=true` over HTTPS). The user is re-loaded on every request, so disabled users / role changes take effect immediately. Changing requests from a page of another site are refused (`Origin` check).
 - Authorization is enforced on the server for every endpoint (`requirePermission`), the UI only hides what a role cannot do.
 - Temporary passwords (the built-in first one, or one set by an administrator) open nothing but the password change, enforced by the server (`403 PASSWORD_CHANGE_REQUIRED`).
 - Demo data loaded from the app adds its demo people **inactive** (their passwords are public); an administrator can activate them with a new password.
 - All input validated with Zod; SQL uses bound parameters only (sorting by whitelisted columns); text with NUL characters and numbers beyond the database's range are refused with `400`; Helmet CSP.
 - Uploads: product photos are checked by their content (JPG, PNG, WEBP, GIF), at most 5 MB, served only to signed-in users with `nosniff`. Excel exports write every value as plain cell text/numbers, never as a formula.
 - Company settings (including server folders) are readable by administrators only.
+- Checked on every change in CI: `npm audit` of the production dependencies, CodeQL (high and critical findings fail the build, `.github/codeql-accepted.tsv` lists the accepted ones with reasons), an OWASP ZAP scan of the running e-shop, and a test that requests every API route as every role.
 
 ### Main API endpoints
 
-`POST /api/auth/login` · `GET /api/auth/me` ·
+`POST /api/auth/login` · `POST /api/auth/login/verify` · `GET /api/auth/me` · `POST /api/auth/two-factor/{setup|enable|disable|recovery-codes}` ·
 `GET|POST /api/products` · `GET|PUT|DELETE /api/products/:id` · `GET /api/products/lookup?code=` ·
 `POST /api/stock/scan` · `POST /api/stock/adjust` · `POST /api/stock/count` ·
 `GET|POST /api/receipts` · `GET|POST /api/dispatches` · `POST /api/{receipts|dispatches}/:id/cancel` ·

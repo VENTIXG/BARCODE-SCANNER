@@ -11,6 +11,7 @@
  *   restore <file> [--reset]  replace all data with a backup (.json.gz, or .db of versions up to 1.2);
  *                             --reset: also when a newer version has upgraded the database
  *   reset-password <user>     sets a new temporary password and prints it once
+ *   reset-two-factor <user>   turns off two-step sign-in (lost phone and recovery codes)
  *   offsite-status            cloud backup settings and last upload
  *   offsite-test              write, read and delete a test file in the cloud storage
  *   offsite-sync              upload the backups that are not in the cloud yet
@@ -123,8 +124,8 @@ function temporaryPassword() {
 
 async function resetPassword(username: string) {
   await using(openDatabase({ quiet: true }), async (db) => {
-    const user = await db.get<{ id: number; username: string; is_active: number }>(
-      'SELECT id, username, is_active FROM users WHERE username = ?',
+    const user = await db.get<{ id: number; username: string; is_active: number; two_factor: number }>(
+      'SELECT id, username, is_active, (totp_enabled_at IS NOT NULL) AS two_factor FROM users WHERE username = ?',
       username,
     );
     if (!user) {
@@ -147,6 +148,37 @@ async function resetPassword(username: string) {
     out(`Temporary password for ${user.username}: ${password}`);
     out('It must be changed at the next sign-in. All sessions of this user were signed out.');
     if (!user.is_active) out('The account was disabled and has been enabled again.');
+    if (user.two_factor) out(`Two-step sign-in stays on. If the phone is lost too: reset-two-factor ${user.username}`);
+  });
+}
+
+async function resetTwoFactor(username: string) {
+  await using(openDatabase({ quiet: true }), async (db) => {
+    const user = await db.get<{ id: number; username: string; two_factor: number }>(
+      'SELECT id, username, (totp_enabled_at IS NOT NULL) AS two_factor FROM users WHERE username = ?',
+      username,
+    );
+    if (!user) {
+      const admins = await db.column<string>("SELECT username FROM users WHERE role = 'ADMIN' ORDER BY id");
+      throw new UsageError(`No user "${username}". Administrators: ${admins.join(', ') || 'none'}`);
+    }
+    if (!user.two_factor) {
+      out(`Two-step sign-in is not on for ${user.username}: nothing to do.`);
+      return;
+    }
+    await db.run(
+      `UPDATE users SET totp_secret_enc = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes = '[]',
+              failed_codes = 0, codes_locked_until = NULL, token_version = token_version + 1, updated_at = ims_now() WHERE id = ?`,
+      user.id,
+    );
+    await audit(db, null, {
+      action: 'USER.TWO_FACTOR_RESET',
+      entityType: 'user',
+      entityId: user.id,
+      description: `Two-step sign-in of ${user.username} was turned off from the server console.`,
+    });
+    out(`Two-step sign-in of ${user.username} was turned off. All sessions of this user were signed out.`);
+    out('They sign in with the password only, and set it up again under My account.');
   });
 }
 
@@ -172,6 +204,10 @@ async function main(argv: string[]) {
       if (!arg) throw new UsageError('Usage: reset-password <username>');
       await resetPassword(arg);
       return;
+    case 'reset-two-factor':
+      if (!arg) throw new UsageError('Usage: reset-two-factor <username>');
+      await resetTwoFactor(arg);
+      return;
     case 'offsite-status':
       out(JSON.stringify(await using(existing(), (db) => offsiteStatus(db)), null, 2));
       return;
@@ -195,7 +231,7 @@ async function main(argv: string[]) {
       return;
     default:
       throw new UsageError(
-        'Commands: backup [label] | schema-version [file] | known-schema | restore <file> [--reset] | reset-password <user> | ' +
+        'Commands: backup [label] | schema-version [file] | known-schema | restore <file> [--reset] | reset-password <user> | reset-two-factor <user> | ' +
           'offsite-status | offsite-test | offsite-sync | offsite-list | offsite-download <name>',
       );
   }
