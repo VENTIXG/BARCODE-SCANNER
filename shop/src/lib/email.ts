@@ -38,7 +38,8 @@ const BODIES: Record<Template, (d: Record<string, string>) => string> = {
   order_received: (d) =>
     `Ευχαριστούμε για την παραγγελία ${d.number}.\nΣύνολο: ${d.total} €\nΤρόπος πληρωμής: ${d.payment}\n${d.extra ?? ''}\nΔείτε την κατάσταση: ${d.link}`,
   payment_received: (d) => `Λάβαμε την πληρωμή ${d.total} € για την παραγγελία ${d.number}. Θα σας ενημερώσουμε όταν σταλεί.`,
-  order_shipped: (d) => `Η παραγγελία ${d.number} στάλθηκε με ${d.carrier || 'courier'}.${d.tracking ? `\nΑριθμός αποστολής: ${d.tracking}` : ''}`,
+  order_shipped: (d) =>
+    `Η παραγγελία ${d.number} στάλθηκε με ${d.carrier || 'courier'}.${d.tracking ? `\nΑριθμός αποστολής: ${d.tracking}` : ''}${d.trackingUrl ? `\nΠαρακολούθηση: ${d.trackingUrl}` : ''}`,
   order_cancelled: (d) => `Η παραγγελία ${d.number} ακυρώθηκε.${d.reason ? `\nΑιτία: ${d.reason}` : ''}`,
   order_refunded: (d) => `Επιστρέψαμε ${d.amount} € για την παραγγελία ${d.number}.`,
   verify_email: (d) => `Επιβεβαιώστε το e-mail σας: ${d.link}\nΟ σύνδεσμος ισχύει 48 ώρες.`,

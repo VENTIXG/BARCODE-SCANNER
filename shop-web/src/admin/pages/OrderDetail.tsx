@@ -33,6 +33,7 @@ interface Order {
   attention: string | null;
   carrier: string | null;
   tracking_number: string | null;
+  tracking_url: string | null;
   created_at: string;
   items: { id: number; sku: string; title: string; quantity: number; unit_price: string; discount: string; tax_rate: string; line_total: string }[];
   events: { type: string; message: string | null; created_at: string; user_email: string | null }[];
@@ -167,7 +168,11 @@ export function OrderDetail() {
           <Card title="Πελάτης & αποστολή">
             <p className="text-sm">{a.fullName}<br />{a.street}<br />{a.postalCode} {a.city}{a.region ? `, ${a.region}` : ''}<br />{a.country}</p>
             <p className="mt-3 text-sm"><a className="hover:underline" href={`mailto:${d.email}`}>{d.email}</a>{d.phone && <><br /><a href={`tel:${d.phone}`}>{d.phone}</a></>}</p>
-            <p className="mt-3 text-sm text-fg-2">Τρόπος: {d.shipping_method}{d.tracking_number && <><br />{d.carrier} {d.tracking_number}</>}</p>
+            <p className="mt-3 text-sm text-fg-2">
+              Τρόπος: {d.shipping_method}
+              {d.tracking_number && <><br />{d.carrier} {d.tracking_number}</>}
+              {d.tracking_url && <><br /><a className="text-accent hover:underline" href={d.tracking_url} target="_blank" rel="noreferrer">Παρακολούθηση αποστολής</a></>}
+            </p>
             {d.customer_notes && <p className="mt-3 rounded bg-surface-2 p-2 text-sm">{d.customer_notes}</p>}
           </Card>
           <Card title="Αποθήκη">
@@ -197,9 +202,9 @@ export function OrderDetail() {
 
       <Modal open={dialog === 'ship'} title="Αποστολή" onClose={() => setDialog(null)} footer={<Button variant="primary" loading={act.isPending} onClick={() => act.mutate({ path: 'ship', body: { carrier: form.carrier || undefined, trackingNumber: form.tracking || undefined } })}>Καταχώρηση</Button>}>
         <div className="space-y-4">
-          <Field label="Courier"><Input value={form.carrier} onChange={(e) => setForm({ ...form, carrier: e.target.value })} placeholder="ACS, ΕΛΤΑ, Geniki…" /></Field>
+          <Field label="Courier" hint="κενό: ο courier του τρόπου αποστολής"><Input value={form.carrier} onChange={(e) => setForm({ ...form, carrier: e.target.value })} placeholder="ACS, ΕΛΤΑ, Geniki…" /></Field>
           <Field label="Αριθμός αποστολής"><Input value={form.tracking} onChange={(e) => setForm({ ...form, tracking: e.target.value })} /></Field>
-          <p className="text-xs text-muted">Ο πελάτης ειδοποιείται με e-mail.</p>
+          <p className="text-xs text-muted">Ο πελάτης ειδοποιείται με e-mail, με σύνδεσμο παρακολούθησης αν ο τρόπος αποστολής έχει σελίδα παρακολούθησης.</p>
         </div>
       </Modal>
       <Modal open={dialog === 'cancel'} title="Ακύρωση παραγγελίας" onClose={() => setDialog(null)} footer={<Button variant="danger" disabled={!form.reason.trim()} loading={act.isPending} onClick={() => act.mutate({ path: 'cancel', body: { reason: form.reason } })}>Ακύρωση παραγγελίας</Button>}>

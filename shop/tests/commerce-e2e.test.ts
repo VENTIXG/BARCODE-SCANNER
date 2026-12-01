@@ -150,7 +150,12 @@ describe('cash on delivery: order, reservation, warehouse dispatch', () => {
 
   it('ship and deliver; the customer is e-mailed; order history and totals never change (Test O)', async () => {
     const id = (await order(number))!.id;
-    expect((await owner.post(`/api/admin/orders/${id}/ship`, { carrier: 'ACS', trackingNumber: 'ACS123' })).status).toBe(200);
+    // The shipping method knows its courier and tracking page: the number is enough.
+    const methods = (await owner.get('/api/admin/shipping-methods')).body.data as { id: number; code: string }[];
+    const courier = methods.find((m) => m.code === 'courier')!;
+    const setUp = await owner.patch(`/api/admin/shipping-methods/${courier.id}`, { carrier: 'ACS', trackingUrl: 'https://track.example.gr/search?n={tracking}' });
+    expect(setUp.status, JSON.stringify(setUp.body)).toBe(200);
+    expect((await owner.post(`/api/admin/orders/${id}/ship`, { trackingNumber: 'ACS 123/9' })).status).toBe(200);
     expect((await owner.post(`/api/admin/orders/${id}/deliver`)).status).toBe(200);
     // The product changes afterwards: price, title, then it is archived.
     const prod = (await warehouse.get(`/api/products/${p.whId}`)).body.data;
@@ -158,7 +163,17 @@ describe('cash on delivery: order, reservation, warehouse dispatch', () => {
     await deliver();
     await owner.post(`/api/admin/products/${p.shopId}/archive`);
     const o = (await owner.get(`/api/admin/orders/${id}`)).body.data;
-    expect(o).toMatchObject({ status: 'DELIVERED', grand_total: '46.30', tracking_number: 'ACS123' });
+    expect(o).toMatchObject({
+      status: 'DELIVERED',
+      grand_total: '46.30',
+      carrier: 'ACS',
+      tracking_number: 'ACS 123/9',
+      tracking_url: 'https://track.example.gr/search?n=ACS%20123%2F9',
+    });
+    const shipped = (await owner.get('/api/admin/emails')).body.data.find((m: { template: string }) => m.template === 'order_shipped');
+    const mail = await shopDb.getDb().value<string>("SELECT body FROM emails WHERE id = ?", shipped.id);
+    expect(mail).toContain('στάλθηκε με ACS');
+    expect(mail).toContain('Παρακολούθηση: https://track.example.gr/search?n=ACS%20123%2F9');
     expect(o.items).toEqual([expect.objectContaining({ sku: 'COD 1', title: 'Product COD 1', quantity: 2, unit_price: '19.90', line_total: '39.80' })]);
     const mails = (await owner.get('/api/admin/emails')).body.data.map((m: { template: string }) => m.template);
     expect(mails).toEqual(expect.arrayContaining(['order_received', 'order_shipped']));

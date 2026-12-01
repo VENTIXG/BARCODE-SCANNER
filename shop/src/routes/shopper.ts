@@ -234,7 +234,7 @@ async function orderView(t: Sql, where: string, ...params: (string | number)[]) 
     `SELECT id, number, status, payment_method, payment_status, shipping_method, shipping_address, subtotal::text AS subtotal,
             discount_total::text AS discount_total, shipping_total::text AS shipping_total, cod_fee::text AS cod_fee,
             tax_total::text AS tax_total, grand_total::text AS grand_total, refunded_total::text AS refunded_total, currency,
-            carrier, tracking_number, created_at, paid_at, shipped_at, cancelled_at,
+            carrier, tracking_number, tracking_url, created_at, paid_at, shipped_at, cancelled_at,
             (SELECT checkout_url FROM payments p WHERE p.order_id = orders.id AND p.status = 'pending' ORDER BY id DESC LIMIT 1) AS checkout_url
        FROM orders WHERE ${where}`,
     ...params,

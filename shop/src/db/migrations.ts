@@ -681,6 +681,18 @@ export const migrations: Migration[] = [
     ALTER TABLE users ADD COLUMN recovery_codes JSONB NOT NULL DEFAULT '[]';
     `,
   },
+  {
+    version: 8,
+    name: 'tracking_links',
+    sql: /* sql */ `
+    -- Couriers (lib/tracking.ts): per shipping method the courier's name, filled into the
+    -- shipping form, and its tracking page with {tracking} where the number goes. The order keeps
+    -- the link it was shipped with, even if the method changes later.
+    ALTER TABLE shipping_methods ADD COLUMN carrier TEXT;
+    ALTER TABLE shipping_methods ADD COLUMN tracking_url TEXT;
+    ALTER TABLE orders ADD COLUMN tracking_url TEXT;
+    `,
+  },
 ];
 
 export const latestSchemaVersion = Math.max(...migrations.map((m) => m.version));

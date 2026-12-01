@@ -7,10 +7,10 @@ import { Badge, Button, Card, Field, Input, Modal, Select, Table, Td, Th } from 
 import { PageTitle } from '../App';
 import { useCan } from '../session';
 
-interface Ship { id: number; code: string; name: string; kind: string; price: string; freeOver: string | null; countries: string; codAllowed: boolean; codFee: string; active: boolean; sort: number }
+interface Ship { id: number; code: string; name: string; kind: string; price: string; freeOver: string | null; countries: string; codAllowed: boolean; codFee: string; active: boolean; sort: number; carrier: string | null; trackingUrl: string | null }
 interface Disc { id: number; code: string; kind: string; value: string; minSubtotal: string | null; endsAt: string | null; maxUses: number | null; used: number; active: boolean }
 
-const emptyShip = { code: '', name: '', kind: 'flat', price: '0', freeOver: '', countries: 'GR', codAllowed: true, codFee: '0', active: true, sort: 0 };
+const emptyShip = { code: '', name: '', kind: 'flat', price: '0', freeOver: '', countries: 'GR', codAllowed: true, codFee: '0', active: true, sort: 0, carrier: '', trackingUrl: '' };
 
 export function Commerce() {
   const can = useCan();
@@ -26,7 +26,7 @@ export function Commerce() {
     mutationFn: () => {
       const s = ship!;
       const a = (v: string, l: string) => { const x = parseAmount(v || '0'); if (!x) throw new Error(`${l}: μη έγκυρο ποσό`); return x; };
-      const body = { code: s.code, name: s.name, kind: s.kind, price: a(s.price, 'Κόστος'), freeOver: s.freeOver ? a(s.freeOver, 'Δωρεάν από') : null, countries: s.countries.toUpperCase().replace(/\s/g, ''), codAllowed: s.codAllowed, codFee: a(s.codFee, 'Αντικαταβολή'), active: s.active, sort: Number(s.sort) || 0 };
+      const body = { code: s.code, name: s.name, kind: s.kind, price: a(s.price, 'Κόστος'), freeOver: s.freeOver ? a(s.freeOver, 'Δωρεάν από') : null, countries: s.countries.toUpperCase().replace(/\s/g, ''), codAllowed: s.codAllowed, codFee: a(s.codFee, 'Αντικαταβολή'), active: s.active, sort: Number(s.sort) || 0, carrier: s.carrier.trim() || null, trackingUrl: s.trackingUrl.trim() || null };
       return s.id ? api.patch(`/api/admin/shipping-methods/${s.id}`, body) : api.post('/api/admin/shipping-methods', body);
     },
     onSuccess: () => { setShip(null); qc.invalidateQueries({ queryKey: ['shipping'] }); },
@@ -60,7 +60,7 @@ export function Commerce() {
                 <Td className="text-right tabular">{money(s.freeOver)}</Td>
                 <Td>{s.countries}</Td>
                 <Td>{s.codAllowed ? `ναι (+${money(s.codFee)})` : 'όχι'}</Td>
-                <Td className="text-right">{manage && <Button size="sm" variant="ghost" onClick={() => setShip({ ...s, freeOver: s.freeOver ?? '', price: s.price.replace('.', ','), codFee: s.codFee.replace('.', ',') })}>Αλλαγή</Button>}</Td>
+                <Td className="text-right">{manage && <Button size="sm" variant="ghost" onClick={() => setShip({ ...s, freeOver: s.freeOver ?? '', price: s.price.replace('.', ','), codFee: s.codFee.replace('.', ','), carrier: s.carrier ?? '', trackingUrl: s.trackingUrl ?? '' })}>Αλλαγή</Button>}</Td>
               </tr>
             ))}
           </Table>
@@ -108,6 +108,14 @@ export function Commerce() {
             <Field label="Δωρεάν από €" hint="κενό: ποτέ"><Input inputMode="decimal" value={ship.freeOver} onChange={(e) => setShip({ ...ship, freeOver: e.target.value })} /></Field>
             <Field label="Χώρες" hint="π.χ. GR,CY"><Input value={ship.countries} onChange={(e) => setShip({ ...ship, countries: e.target.value })} /></Field>
             <Field label="Χρέωση αντικαταβολής €"><Input inputMode="decimal" value={ship.codFee} onChange={(e) => setShip({ ...ship, codFee: e.target.value })} /></Field>
+            <Field label="Courier" hint="συμπληρώνεται μόνο του στην αποστολή"><Input value={ship.carrier} onChange={(e) => setShip({ ...ship, carrier: e.target.value })} placeholder="ACS, ΕΛΤΑ Courier, Geniki…" /></Field>
+            <Field
+              label="Σελίδα παρακολούθησης"
+              hint="Αντιγράψτε από τη σελίδα του courier τη διεύθυνση αναζήτησης μιας αποστολής και βάλτε {tracking} στη θέση του αριθμού. Μόνο https."
+              className="sm:col-span-2"
+            >
+              <Input value={ship.trackingUrl} onChange={(e) => setShip({ ...ship, trackingUrl: e.target.value })} placeholder="https://…{tracking}" spellCheck={false} />
+            </Field>
             <div className="space-y-2 pt-6 text-sm">
               <label className="flex items-center gap-2"><input type="checkbox" checked={ship.codAllowed} onChange={(e) => setShip({ ...ship, codAllowed: e.target.checked })} /> Δέχεται αντικαταβολή</label>
               <label className="flex items-center gap-2"><input type="checkbox" checked={ship.active} onChange={(e) => setShip({ ...ship, active: e.target.checked })} /> Ενεργός</label>

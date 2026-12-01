@@ -5,6 +5,7 @@
  */
 import { Router } from 'express';
 import { z } from 'zod';
+import { trackingLink, trackingTemplate } from '../lib/tracking.js';
 import { getDb } from '../db/index.js';
 import { audit } from '../lib/audit.js';
 import { emailQueueStatus, resetQueuePause, sendEmail, sendTestEmail } from '../lib/email.js';
@@ -97,17 +98,29 @@ commerceRouter.post(`/orders/:id/${action}`, requirePermission('orders.manage'),
     const tr = TRANSITIONS[action];
     if (!tr.from.includes(o.status)) throw conflict(`Cannot ${action} an order that is ${o.status}`, 'BAD_TRANSITION');
     if (action === 'ship' && o.stock_status !== 'committed') throw conflict('The warehouse has not dispatched the stock yet', 'STOCK_NOT_COMMITTED');
+    // Shipping: the courier of the order's shipping method unless one is given, and the link to
+    // its tracking page when the method has one.
+    const method = action === 'ship'
+      ? await t.get<{ carrier: string | null; tracking_url: string | null }>(
+          'SELECT carrier, tracking_url FROM shipping_methods WHERE code = (SELECT shipping_method FROM orders WHERE id = ?)',
+          oid,
+        )
+      : undefined;
+    const carrier = body.carrier || method?.carrier || null;
+    const tracking = body.trackingNumber || null;
+    const link = action === 'ship' ? trackingLink(method?.tracking_url, tracking) : null;
     await t.run(
       `UPDATE orders SET status = ?, updated_at = now(), carrier = COALESCE(?, carrier), tracking_number = COALESCE(?, tracking_number),
-              shipped_at = CASE WHEN ? = 'SHIPPED' THEN now() ELSE shipped_at END WHERE id = ?`,
+              tracking_url = COALESCE(?, tracking_url), shipped_at = CASE WHEN ? = 'SHIPPED' THEN now() ELSE shipped_at END WHERE id = ?`,
       tr.to,
-      body.carrier ?? null,
-      body.trackingNumber ?? null,
+      carrier,
+      tracking,
+      link,
       tr.to,
       oid,
     );
-    await orderEvent(t, oid, tr.to, body.trackingNumber ? `${body.carrier ?? ''} ${body.trackingNumber}`.trim() : null, req.staff!.id);
-    if (tr.to === 'SHIPPED') await sendEmail(t, o.email, 'order_shipped', { number: o.number, carrier: body.carrier ?? '', tracking: body.trackingNumber ?? '' });
+    await orderEvent(t, oid, tr.to, tracking ? `${carrier ?? ''} ${tracking}`.trim() : null, req.staff!.id);
+    if (tr.to === 'SHIPPED') await sendEmail(t, o.email, 'order_shipped', { number: o.number, carrier: carrier ?? '', tracking: tracking ?? '', trackingUrl: link ?? '' });
     await audit(t, actorOf(req), `ORDER.${tr.to}`, 'order', oid, body);
   });
   res.json({ data: { ok: true } });
@@ -219,12 +232,17 @@ const shippingSchema = z.object({
   codFee: amount,
   active: z.boolean(),
   sort: z.number().int().min(0).max(1000),
+  /** The courier's name, filled into the shipping form. */
+  carrier: z.string().trim().max(100).nullable().optional(),
+  /** The courier's tracking page, with {tracking} where the number goes ('' or null: none). */
+  trackingUrl: z.union([z.literal(''), trackingTemplate]).nullable().optional(),
 });
 
 commerceRouter.get('/shipping-methods', requirePermission('orders.view'), async (_req, res) => {
   res.json({
     data: await getDb().all(
-      `SELECT id, code, name, kind, price::text AS price, free_over::text AS "freeOver", countries, cod_allowed AS "codAllowed", cod_fee::text AS "codFee", active, sort FROM shipping_methods ORDER BY sort, id`,
+      `SELECT id, code, name, kind, price::text AS price, free_over::text AS "freeOver", countries, cod_allowed AS "codAllowed", cod_fee::text AS "codFee", active, sort,
+              carrier, tracking_url AS "trackingUrl" FROM shipping_methods ORDER BY sort, id`,
     ),
   });
 });
@@ -233,8 +251,8 @@ commerceRouter.post('/shipping-methods', requirePermission('commerce.manage'), a
   const b = shippingSchema.strict().parse(req.body);
   const newId = await getDb().tx(async (t) => {
     const i = await t.value<number>(
-      'INSERT INTO shipping_methods (code, name, kind, price, free_over, countries, cod_allowed, cod_fee, active, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
-      b.code, b.name, b.kind, b.price, b.freeOver, b.countries, b.codAllowed, b.codFee, b.active, b.sort,
+      'INSERT INTO shipping_methods (code, name, kind, price, free_over, countries, cod_allowed, cod_fee, active, sort, carrier, tracking_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+      b.code, b.name, b.kind, b.price, b.freeOver, b.countries, b.codAllowed, b.codFee, b.active, b.sort, b.carrier || null, b.trackingUrl || null,
     );
     await audit(t, actorOf(req), 'SHIPPING.CREATE', 'shipping_method', i, b);
     return i;
@@ -245,8 +263,8 @@ commerceRouter.post('/shipping-methods', requirePermission('commerce.manage'), a
 commerceRouter.patch('/shipping-methods/:id', requirePermission('commerce.manage'), async (req: AuthedRequest, res) => {
   const sid = id(req.params.id);
   const b = shippingSchema.partial().strict().parse(req.body);
-  const cols: Record<string, string> = { code: 'code', name: 'name', kind: 'kind', price: 'price', freeOver: 'free_over', countries: 'countries', codAllowed: 'cod_allowed', codFee: 'cod_fee', active: 'active', sort: 'sort' };
-  const entries = Object.entries(b);
+  const cols: Record<string, string> = { code: 'code', name: 'name', kind: 'kind', price: 'price', freeOver: 'free_over', countries: 'countries', codAllowed: 'cod_allowed', codFee: 'cod_fee', active: 'active', sort: 'sort', carrier: 'carrier', trackingUrl: 'tracking_url' };
+  const entries = Object.entries(b).map(([k, v]) => [k, (k === 'carrier' || k === 'trackingUrl') && v === '' ? null : v] as const);
   if (!entries.length) return res.json({ data: { ok: true } });
   await getDb().tx(async (t) => {
     const r = await t.run(`UPDATE shipping_methods SET ${entries.map(([k]) => `${cols[k]} = ?`).join(', ')} WHERE id = ?`, ...entries.map(([, v]) => v as string), sid);

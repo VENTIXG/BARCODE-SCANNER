@@ -81,7 +81,10 @@ The external pieces are listed as BLOCKED below.
   - Messages can be sent again from the admin, and a test message sent.
   - Tested with a local mail server, also in the browser test.
   - Sending to real mailboxes needs the owner's e-mail account.
-- [ ] Courier integrations (ACS, ELTA …): NOT STARTED. Tracking numbers are entered by hand.
+- [x] Tracking links: per shipping method the courier and its tracking page (a template the
+  owner copies from the courier's site), in the shipping e-mail and on the order pages: PASS.
+- [ ] Courier integrations (ACS, ELTA …: vouchers, automatic numbers): NOT STARTED. Needs the
+  owner's courier accounts. Tracking numbers are entered by hand.
 - [ ] Invoices / myDATA: NOT STARTED. Needs the accountant's requirements.
 
 ## Phase 7: Storefront — PASS

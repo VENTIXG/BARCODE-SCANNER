@@ -11,7 +11,7 @@ const STATUS: Record<string, string> = {
   SHIPPED: 'Απεστάλη', DELIVERED: 'Παραδόθηκε', CANCELLED: 'Ακυρώθηκε', RETURNED: 'Επιστράφηκε', REFUNDED: 'Έγινε επιστροφή χρημάτων',
 };
 
-interface O { number: string; status: string; payment_method: string; payment_status: string; grand_total: string; subtotal: string; shipping_total: string; cod_fee: string; discount_total: string; tax_total: string; carrier: string | null; tracking_number: string | null; created_at: string; bank_details?: string; checkout_url: string | null; shipping_address: Record<string, string>; items: { sku: string; title: string; quantity: number; line_total: string }[] }
+interface O { number: string; status: string; payment_method: string; payment_status: string; grand_total: string; subtotal: string; shipping_total: string; cod_fee: string; discount_total: string; tax_total: string; carrier: string | null; tracking_number: string | null; tracking_url: string | null; created_at: string; bank_details?: string; checkout_url: string | null; shipping_address: Record<string, string>; items: { sku: string; title: string; quantity: number; line_total: string }[] }
 
 export function OrderPage() {
   const { number } = useParams();
@@ -37,7 +37,16 @@ export function OrderPage() {
           <p className="mt-2">Ποσό: <strong>{money(d.grand_total)}</strong> · Αιτιολογία: <strong>{d.number}</strong></p>
         </div>
       )}
-      {d.tracking_number && <p className="mt-4 text-sm">Αποστολή με {d.carrier}: <strong>{d.tracking_number}</strong></p>}
+      {d.tracking_number && (
+        <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+          <p>Αποστολή με {d.carrier ?? 'courier'}: <strong>{d.tracking_number}</strong></p>
+          {d.tracking_url && (
+            <a href={d.tracking_url} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center rounded-md border border-line px-3 font-medium hover:bg-surface-2">
+              Παρακολούθηση αποστολής
+            </a>
+          )}
+        </div>
+      )}
       <ul className="mt-8 divide-y divide-line border-y border-line text-sm">
         {d.items.map((i) => <li key={i.sku} className="flex justify-between gap-3 py-3"><span>{i.quantity} × {i.title}</span><span className="tabular">{money(i.line_total)}</span></li>)}
       </ul>
