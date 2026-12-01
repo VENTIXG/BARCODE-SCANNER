@@ -17,7 +17,7 @@ export function Checkout() {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const options = useQuery({ queryKey: ['checkout-options'], queryFn: () => api.get<Options>('/api/v1/store/checkout/options') });
-  const [f, setF] = useState({ email: '', fullName: '', phone: '', street: '', city: '', postalCode: '', region: '', country: 'GR', notes: '', shippingMethod: '', paymentMethod: '' as '' | 'card' | 'bank_transfer' | 'cod', code: '', codeApplied: '', accept: false });
+  const [f, setF] = useState({ email: '', fullName: '', phone: '', street: '', city: '', postalCode: '', region: '', country: 'GR', notes: '', shippingMethod: '', paymentMethod: '' as '' | 'card' | 'bank_transfer' | 'cod', code: '', codeApplied: '', accept: false, document: 'receipt' as 'receipt' | 'invoice', company: '', vatNumber: '', taxOffice: '', activity: '' });
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { document.title = 'Ολοκλήρωση αγοράς'; }, []);
@@ -46,6 +46,7 @@ export function Checkout() {
       const r = await api.post<{ number: string; accessToken: string; payment: { checkoutUrl?: string } }>('/api/v1/store/checkout', {
         email: f.email, phone: f.phone || null, shippingAddress: address, shippingMethod: f.shippingMethod, paymentMethod: f.paymentMethod,
         discountCode: f.codeApplied || null, notes: f.notes || null, expectedTotal: q.grandTotal,
+        invoice: f.document === 'invoice' ? { company: f.company, vatNumber: f.vatNumber, taxOffice: f.taxOffice || null, activity: f.activity || null } : null,
       });
       qc.invalidateQueries({ queryKey: ['cart'] });
       if (r.payment.checkoutUrl) window.location.assign(r.payment.checkoutUrl);
@@ -111,6 +112,24 @@ export function Checkout() {
               {m === 'card' && <span className="text-xs text-muted">ασφαλής σελίδα του παρόχου πληρωμών</span>}
             </label>
           ))}
+        </section>
+        <section className="space-y-3">
+          <h2 className="font-medium">Παραστατικό</h2>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Παραστατικό">
+            {(['receipt', 'invoice'] as const).map((d) => (
+              <label key={d} className={`flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm ${f.document === d ? 'border-accent bg-accent-soft' : 'border-line'}`}>
+                <input type="radio" name="document" checked={f.document === d} onChange={() => setF({ ...f, document: d })} /> {d === 'receipt' ? 'Απόδειξη' : 'Τιμολόγιο'}
+              </label>
+            ))}
+          </div>
+          {f.document === 'invoice' && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Επωνυμία" className="sm:col-span-2"><Input required autoComplete="organization" value={f.company} onChange={set('company')} maxLength={200} /></Field>
+              <Field label="ΑΦΜ"><Input required inputMode="numeric" value={f.vatNumber} onChange={set('vatNumber')} maxLength={20} /></Field>
+              <Field label="ΔΟΥ"><Input required={f.country === 'GR'} value={f.taxOffice} onChange={set('taxOffice')} maxLength={100} /></Field>
+              <Field label="Δραστηριότητα" className="sm:col-span-2"><Input value={f.activity} onChange={set('activity')} maxLength={200} /></Field>
+            </div>
+          )}
         </section>
         <Field label="Σχόλια παραγγελίας (προαιρετικά)"><Textarea value={f.notes} onChange={set('notes')} maxLength={2000} className="min-h-16" /></Field>
       </div>

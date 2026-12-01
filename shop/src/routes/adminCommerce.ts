@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { trackingLink, trackingTemplate } from '../lib/tracking.js';
+import { accountingWorkbook } from '../lib/accounting.js';
 import { getDb } from '../db/index.js';
 import { audit } from '../lib/audit.js';
 import { emailQueueStatus, resetQueuePause, sendEmail, sendTestEmail } from '../lib/email.js';
@@ -217,6 +218,29 @@ commerceRouter.post('/orders/:id/clear-attention', requirePermission('orders.man
     await orderEvent(t, oid, 'ATTENTION_CLEARED', null, req.staff!.id);
   });
   res.json({ data: { ok: true } });
+});
+
+// ---- Orders for the accountant (lib/accounting.ts) ---------------------------------------------
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((v) => !Number.isNaN(Date.parse(`${v}T00:00:00Z`)), 'A date');
+commerceRouter.get('/reports/orders.xlsx', requirePermission('reports.financial'), async (req: AuthedRequest, res) => {
+  const q = z
+    .object({ from: day, to: day, basis: z.enum(['created', 'paid', 'shipped']).default('created'), scope: z.enum(['sales', 'all']).default('sales') })
+    .strict()
+    .refine((v) => v.from <= v.to, { message: 'The start date is after the end date', path: ['to'] })
+    .refine((v) => Date.parse(v.to) - Date.parse(v.from) <= 366 * 86_400_000, { message: 'At most one year at a time', path: ['to'] })
+    .parse(req.query);
+  const db = getDb();
+  const { workbook, orders } = await accountingWorkbook(db, q);
+  // Customers' personal data leaves the shop: recorded.
+  await audit(db, actorOf(req), 'REPORT.ORDERS_EXPORT', 'report', undefined, { ...q, orders });
+  res.set({
+    'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    'Content-Disposition': `attachment; filename="paraggelies_${q.from}_${q.to}.xlsx"`,
+    'Cache-Control': 'no-store',
+  });
+  await workbook.xlsx.write(res);
+  res.end();
 });
 
 // ---- Shipping, tax, discounts ----------------------------------------------------------------

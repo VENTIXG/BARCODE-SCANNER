@@ -86,6 +86,10 @@ const FIELDS: Record<string, string> = {
   fromName: 'το όνομα αποστολέα',
   to: 'τη διεύθυνση e-mail',
   name: 'το όνομα',
+  company: 'την επωνυμία',
+  vatNumber: 'τον ΑΦΜ',
+  taxOffice: 'τη ΔΟΥ',
+  activity: 'τη δραστηριότητα',
 };
 
 /** The Greek text for an error answer, or the server's own message when none is known. */

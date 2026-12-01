@@ -6,6 +6,8 @@ import { api, qs } from '../../lib/api';
 import { money, when } from '../../lib/format';
 import { Badge, Button, Card, Empty, ErrorBox, Input, Pagination, Select, Spinner, Table, Td, Th } from '../../lib/ui';
 import { PageTitle } from '../App';
+import { useCan } from '../session';
+import { AccountantExport } from './AccountantExport';
 
 export const ORDER_STATUS: Record<string, { label: string; tone: 'ok' | 'neutral' | 'bad' | 'warn' | 'accent' }> = {
   PENDING: { label: 'Αναμονή πληρωμής κάρτας', tone: 'warn' },
@@ -24,6 +26,7 @@ export const PAY_STATUS: Record<string, string> = { unpaid: 'Απλήρωτη', 
 interface Row { id: number; number: string; status: string; payment_method: string; payment_status: string; customer: string; email: string; grand_total: string; attention: string | null; created_at: string }
 
 export function Orders() {
+  const can = useCan();
   const [params, setParams] = useSearchParams();
   const [q, setQ] = useState(params.get('q') ?? '');
   const filters = { q: params.get('q') ?? '', status: params.get('status') ?? '', attention: params.get('attention') ?? '', page: Number(params.get('page') ?? 1) };
@@ -42,7 +45,7 @@ export function Orders() {
   });
   return (
     <>
-      <PageTitle title="Παραγγελίες" />
+      <PageTitle title="Παραγγελίες" actions={can('reports.financial') && <AccountantExport />} />
       <Card>
         <div className="mb-4 flex flex-wrap gap-2">
           <form className="relative min-w-60 flex-1" onSubmit={(e) => { e.preventDefault(); set('q', q.trim()); }}>

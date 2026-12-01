@@ -85,7 +85,11 @@ The external pieces are listed as BLOCKED below.
   owner copies from the courier's site), in the shipping e-mail and on the order pages: PASS.
 - [ ] Courier integrations (ACS, ELTA …: vouchers, automatic numbers): NOT STARTED. Needs the
   owner's courier accounts. Tracking numbers are entered by hand.
-- [ ] Invoices / myDATA: NOT STARTED. Needs the accountant's requirements.
+- [x] Receipt or invoice at checkout (company, Greek tax number with its check digit, tax
+  office, activity), and an Excel file of a period's orders for the accountant (orders, VAT
+  per rate, lines, refunds; local time): PASS.
+- [ ] Issuing legal receipts and invoices, myDATA: NOT STARTED. Needs the accountant's
+  invoicing provider.
 
 ## Phase 7: Storefront — PASS
 - [x] Home, catalog, categories, brands, search (accent-insensitive, SKU and barcode),

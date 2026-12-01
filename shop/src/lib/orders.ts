@@ -16,6 +16,7 @@
  * If the warehouse has not been heard from for warehouseStaleMinutes, orders are still taken
  * against the last known stock but marked for a person to check (attention), never silently.
  */
+import type { Invoice } from './invoice.js';
 import crypto from 'node:crypto';
 import type { Sql } from '../db/sql.js';
 import { conflict, notFound, badRequest, HttpError } from './errors.js';
@@ -45,6 +46,8 @@ export interface CheckoutInput {
   phone?: string | null;
   shippingAddress: Address;
   billingAddress?: Address | null;
+  /** Company details for an invoice ("Τιμολόγιο"); none for a receipt. */
+  invoice?: Invoice | null;
   shippingMethod: string;
   paymentMethod: PaymentMethod;
   discountCode?: string | null;
@@ -99,9 +102,9 @@ export async function placeOrder(t: Sql, input: CheckoutInput): Promise<{ orderI
   const orderId = (await t.value<number>(
     `INSERT INTO orders (number, access_hash, customer_id, email, phone, status, payment_method, payment_status, stock_status, shipping_method,
                          shipping_address, billing_address, subtotal, discount_total, shipping_total, cod_fee, tax_total, grand_total,
-                         prices_include_tax, discount_code, customer_notes, attention, reservation_expires_at)
+                         prices_include_tax, discount_code, customer_notes, attention, invoice, reservation_expires_at)
      VALUES (@number, @hash, @customer, @email, @phone, @status, @pm, @ps, 'reserved', @ship, @addr::jsonb, @billing::jsonb, @subtotal, @discount,
-             @shipping, @cod, @tax, @total, @inclusive, @code, @notes, @attention,
+             @shipping, @cod, @tax, @total, @inclusive, @code, @notes, @attention, @invoice::jsonb,
              CASE WHEN @minutes::int IS NULL THEN NULL ELSE now() + make_interval(mins => @minutes::int) END)
      RETURNING id`,
     {
@@ -126,6 +129,7 @@ export async function placeOrder(t: Sql, input: CheckoutInput): Promise<{ orderI
       code: q.discountCode,
       notes: input.notes ?? null,
       attention,
+      invoice: input.invoice ? JSON.stringify(input.invoice) : null,
       minutes: expiresMinutes,
     },
   ))!;

@@ -693,6 +693,15 @@ export const migrations: Migration[] = [
     ALTER TABLE orders ADD COLUMN tracking_url TEXT;
     `,
   },
+  {
+    version: 9,
+    name: 'order_invoice',
+    sql: /* sql */ `
+    -- "Απόδειξη ή Τιμολόγιο" (lib/invoice.ts): the company's details when the customer asked for
+    -- an invoice (company, VAT number, tax office, activity); NULL for a receipt.
+    ALTER TABLE orders ADD COLUMN invoice JSONB;
+    `,
+  },
 ];
 
 export const latestSchemaVersion = Math.max(...migrations.map((m) => m.version));

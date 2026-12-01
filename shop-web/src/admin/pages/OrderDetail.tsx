@@ -34,6 +34,7 @@ interface Order {
   carrier: string | null;
   tracking_number: string | null;
   tracking_url: string | null;
+  invoice: { company: string; vatNumber: string; taxOffice?: string | null; activity?: string | null } | null;
   created_at: string;
   items: { id: number; sku: string; title: string; quantity: number; unit_price: string; discount: string; tax_rate: string; line_total: string }[];
   events: { type: string; message: string | null; created_at: string; user_email: string | null }[];
@@ -173,6 +174,20 @@ export function OrderDetail() {
               {d.tracking_number && <><br />{d.carrier} {d.tracking_number}</>}
               {d.tracking_url && <><br /><a className="text-accent hover:underline" href={d.tracking_url} target="_blank" rel="noreferrer">Παρακολούθηση αποστολής</a></>}
             </p>
+            {d.invoice ? (
+              <div className="mt-3 rounded border border-line p-2 text-sm">
+                <p className="font-medium">Τιμολόγιο</p>
+                <p className="text-fg-2">
+                  {d.invoice.company}
+                  <br />
+                  ΑΦΜ {d.invoice.vatNumber}
+                  {d.invoice.taxOffice && <> · ΔΟΥ {d.invoice.taxOffice}</>}
+                  {d.invoice.activity && <><br />{d.invoice.activity}</>}
+                </p>
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-fg-2">Παραστατικό: απόδειξη</p>
+            )}
             {d.customer_notes && <p className="mt-3 rounded bg-surface-2 p-2 text-sm">{d.customer_notes}</p>}
           </Card>
           <Card title="Αποθήκη">

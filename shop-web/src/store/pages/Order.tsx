@@ -11,7 +11,7 @@ const STATUS: Record<string, string> = {
   SHIPPED: 'Απεστάλη', DELIVERED: 'Παραδόθηκε', CANCELLED: 'Ακυρώθηκε', RETURNED: 'Επιστράφηκε', REFUNDED: 'Έγινε επιστροφή χρημάτων',
 };
 
-interface O { number: string; status: string; payment_method: string; payment_status: string; grand_total: string; subtotal: string; shipping_total: string; cod_fee: string; discount_total: string; tax_total: string; carrier: string | null; tracking_number: string | null; tracking_url: string | null; created_at: string; bank_details?: string; checkout_url: string | null; shipping_address: Record<string, string>; items: { sku: string; title: string; quantity: number; line_total: string }[] }
+interface O { number: string; status: string; payment_method: string; payment_status: string; grand_total: string; subtotal: string; shipping_total: string; cod_fee: string; discount_total: string; tax_total: string; carrier: string | null; tracking_number: string | null; tracking_url: string | null; invoice: { company: string; vatNumber: string; taxOffice?: string | null } | null; created_at: string; bank_details?: string; checkout_url: string | null; shipping_address: Record<string, string>; items: { sku: string; title: string; quantity: number; line_total: string }[] }
 
 export function OrderPage() {
   const { number } = useParams();
@@ -46,6 +46,12 @@ export function OrderPage() {
             </a>
           )}
         </div>
+      )}
+      {d.invoice && (
+        <p className="mt-4 text-sm text-fg-2">
+          Τιμολόγιο: {d.invoice.company} · ΑΦΜ {d.invoice.vatNumber}
+          {d.invoice.taxOffice && <> · ΔΟΥ {d.invoice.taxOffice}</>}
+        </p>
       )}
       <ul className="mt-8 divide-y divide-line border-y border-line text-sm">
         {d.items.map((i) => <li key={i.sku} className="flex justify-between gap-3 py-3"><span>{i.quantity} × {i.title}</span><span className="tabular">{money(i.line_total)}</span></li>)}
