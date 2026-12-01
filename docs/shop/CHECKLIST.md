@@ -14,7 +14,7 @@ Evidence: [TEST_REPORT.md](TEST_REPORT.md).
 - [x] Audit of the warehouse application.
 - [x] Architecture and field ownership: [ARCHITECTURE.md](ARCHITECTURE.md).
 - [x] Workspaces `shop/` (API) and `shop-web/` (admin and storefront). The shop has its own
-  PostgreSQL and migrations 1–3.
+  PostgreSQL and migrations 1–6.
 - [x] Docker files, `.env.example`.
 
 ## Phase 2: Core backend — PASS
@@ -51,8 +51,11 @@ Evidence: [TEST_REPORT.md](TEST_REPORT.md).
   document exactly once.
   - It sends its new stock before acknowledging.
   - A refusal (not enough stock) flags the order.
-- [ ] A warehouse screen for the connection settings: NOT STARTED.
-  - Today: environment variables plus the `/api/shop-sync` API.
+- [x] Connection from the screens: PASS (1.6.0).
+  - The shop admin makes keys: shown once, stored encrypted, revocable.
+  - In the warehouse, Settings → E-shop: checked before it is saved, applied without a
+    restart, with the queue status and actions.
+  - Tested in the browser test.
 
 ## Phase 5: Admin dashboard — PASS
 - [x] Dashboard, products, product page, orders, customers, categories and brands.
@@ -71,8 +74,12 @@ The external pieces are listed as BLOCKED below.
   - Signed webhooks, processed once, amount checked.
   - Tested against an imitation of Stripe's API.
 - [ ] **BLOCKED**: Stripe in test mode with real keys. Needs the owner's Stripe account.
-- [ ] **BLOCKED**: sending e-mail. Needs an e-mail provider; messages are kept in the admin
-  and marked "not sent".
+- [x] Sending e-mail over SMTP: PASS (1.6.0).
+  - Set in the admin, and checked before it is saved; or set in the environment.
+  - A background queue with retries, giving up with a notification.
+  - Messages can be sent again from the admin, and a test message sent.
+  - Tested with a local mail server, also in the browser test.
+  - Sending to real mailboxes needs the owner's e-mail account.
 - [ ] Courier integrations (ACS, ELTA …): NOT STARTED. Tracking numbers are entered by hand.
 - [ ] Invoices / myDATA: NOT STARTED. Needs the accountant's requirements.
 
@@ -90,10 +97,13 @@ The external pieces are listed as BLOCKED below.
   runs them all.
 - [x] 50,000-product measurement on PostgreSQL 16, with two bottlenecks found and fixed: PASS (see the test report).
 - [ ] 100,000 products and concurrent-user load: NOT TESTED.
-- [ ] Automated shop backups (schedule and retention) and a restore drill: NOT STARTED.
-  Manual commands are in [DEPLOYMENT.md](DEPLOYMENT.md).
-- [ ] **BLOCKED**: production deployment. Needs a server or VPS, a domain and HTTPS.
-- [ ] Docker image of the shop built and run: NOT TESTED (no Docker daemon here).
+- [x] Automated shop backups: PASS (1.6.0).
+  - Daily, with retention; made now and downloaded in the admin.
+  - Restore from the server's command line, all or nothing, after a safety backup.
+  - Restore drills in the tests: exact round trip on both engines, and between them.
+- [x] Docker image of the shop built and run with PostgreSQL and HTTPS (Caddy): PASS (1.6.0).
+  `deploy/test/shop-docker.sh` runs in CI on every change.
+- [ ] **BLOCKED**: production deployment. Needs a server or VPS and a domain.
 - [ ] Rate limiting with a shared store (several shop instances): NOT STARTED. Fine for one
   instance.
 
@@ -121,11 +131,17 @@ The external pieces are listed as BLOCKED below.
 ## Needed from the owner before going live
 - Hosting (server or VPS with Docker), a domain with HTTPS.
 - Stripe account (or another card provider), and bank details for transfers.
-- E-mail provider.
+- An e-mail account the shop sends from (SMTP).
 - Accountant: VAT rates, invoicing (myDATA), legal texts.
 - Courier choice.
 
 ## Changelog
+- **2026-12-01, 1.6.0**:
+  - the warehouse connection set up from the two screens;
+  - real e-mail (SMTP) with a sending queue;
+  - daily backups with download and restore;
+  - Docker with HTTPS, tested in CI;
+  - admin notifications in Greek.
 - **2026-12-01, part 4**: imports and feeds (Phase 3); guides.
 - **2026-12-01, part 3**: admin dashboard and storefront (`shop-web`), server-side SEO.
 - **2026-12-01, part 2**: orders, carts, payments, reservations, warehouse dispatches.

@@ -1,6 +1,6 @@
 {
   "name": "shop",
-  "version": "0.1.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "description": "E-shop backend: catalog, inventory and the warehouse synchronization receiver",

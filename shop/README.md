@@ -19,18 +19,38 @@ server once built (`npm run shop:build`).
 
 ```bash
 npm ci                                   # once, at the repository root
-npm run create-admin -w shop -- key      # prints WAREHOUSE_KEYS for the shop and SHOP_SYNC_* for the warehouse
-SHOP_DATA_DIR=./shop/data WAREHOUSE_KEYS=<id>:<secret> npm run dev -w shop   # http://localhost:4100
-# warehouse, in another terminal:
-SHOP_SYNC_URL=http://127.0.0.1:4100 SHOP_SYNC_KEY_ID=<id> SHOP_SYNC_SECRET=<secret> npm run dev -w server
+npm run shop:build                       # the admin and storefront pages
+SHOP_DATA_DIR=./shop/data npm run dev -w shop      # http://localhost:4100/admin
+npm run dev                              # the warehouse, in another terminal
 ```
+
+Then connect them from the screens:
+1. Shop admin → *Warehouse sync → New key*.
+2. Warehouse → *Settings → E-shop*: paste the values, press *Check connection*, then
+   *Connect*.
 
 Without `SHOP_ADMIN_EMAIL`/`SHOP_ADMIN_PASSWORD`, a development administrator with a random
 temporary password is printed at the first start.
 
-Production uses `docker-compose.shop.yml` or `shop/Dockerfile`, with `shop/.env.example` for
-the settings. It needs a PostgreSQL server (`SHOP_DATABASE_URL`), a secret and keys, and HTTPS
-in front.
+Production: `docker-compose.shop.yml` (PostgreSQL, backups volume, HTTPS with Caddy). The
+settings are in `shop/.env.example`; see [DEPLOYMENT.md](../docs/shop/DEPLOYMENT.md).
+
+## Commands
+
+`node shop/dist/cli.js …` (or `npm run cli -w shop -- …` during development):
+
+| Command | What it does |
+|---|---|
+| `create-admin <email>` | an administrator (password asked, or `SHOP_ADMIN_PASSWORD`) |
+| `create-admin key` | a warehouse key pair for `WAREHOUSE_KEYS` |
+| `backup` | a backup now, into `SHOP_BACKUP_DIR` |
+| `restore <file> [--yes]` | replaces all data with a backup, after backing up the current data |
+
+Background work in the server process:
+- e-mail queue: every 5 s;
+- expired reservations: every minute;
+- feeds and image downloads: every 30 s;
+- daily backup: checked every 30 minutes.
 
 ## Tests
 
@@ -56,10 +76,15 @@ The end-to-end tests start the real warehouse server in the same process.
   - `GET products/:id/stock-history|price-history`.
 - Images: `POST|GET products/:id/images`, `PATCH|DELETE images/:id`.
 - Brands and categories: `GET|POST|PATCH|DELETE brands`, the same for `categories`.
-- Settings: `GET|PUT settings` (`publishMode`, `outOfStock`, `stockBuffer`,
-  `snapshotMaxArchivePercent`, `storeMode`).
+- Settings: `GET|PUT settings` (store, products and stock, payments, pages).
+- E-mail:
+  - `GET|PUT|DELETE email-settings`; PUT checks the server before saving;
+  - `POST email-settings/test`;
+  - `GET emails` (`status`), `POST emails/:id/send`.
+- Backups: `GET|POST backups`, `GET backups/:name` (download). There is no restore route.
 - Integration: `GET integration`, `GET integration/events`,
-  `POST integration/held/:id/apply|discard`.
+  `POST integration/held/:id/apply|discard`;
+  `GET|POST integration/keys`, `POST integration/keys/:keyId/revoke`.
 - Users and audit: `GET|POST|PATCH users`, `GET audit`.
 
 **Store** (`/api/v1/store`, public, read-only):

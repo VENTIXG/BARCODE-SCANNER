@@ -126,6 +126,12 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      # Only for the "what's new" text (RELEASE_NOTES.md); nothing from it is uploaded.
+      - uses: actions/checkout@v5
+        with:
+          path: src
+          sparse-checkout: RELEASE_NOTES.md
+          sparse-checkout-cone-mode: false
       - name: Publish release v${{ needs.version.outputs.version }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -134,8 +140,11 @@ jobs:
           cd dist
           sha256sum VERSION install.sh ims-server.tar.gz ims-image-*.tar.gz Warehouse-IMS-Setup.exe latest.yml > SHA256SUMS
           cat SHA256SUMS
+          # The section "## <version>" of RELEASE_NOTES.md, if there is one, comes first.
+          awk -v v="## $VERSION" '$0 == v { f = 1; next } /^## / { f = 0 } f' ../src/RELEASE_NOTES.md > ../whatsnew.md 2>/dev/null || true
           cat > ../notes.md <<EOF
           Warehouse IMS $VERSION
+          $(cat ../whatsnew.md)
 
           **Server (πολλοί υπολογιστές, δικό σας domain):** σε νέο server Ubuntu/Debian:
           \`curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh | sudo bash\`

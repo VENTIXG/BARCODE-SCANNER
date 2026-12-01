@@ -6,9 +6,15 @@
 - HMAC-SHA256 signatures over timestamp, request id and the exact body.
 - A ±5 minute timestamp window, and replay protection (each request id is accepted once).
 - Constant-time comparison.
-- Two keys at once allow rotation. Keys come only from the environment, never from the
-  database or a browser.
+- Keys are made in the admin, by administrators.
+  - The secret is shown once and stored encrypted; the API never returns it.
+  - A key can be revoked, which takes effect at once. Last use is recorded.
+  - Keys can also come from `WAREHOUSE_KEYS` in the environment. Several keys at once allow
+    rotation.
 - Rate limit of 600 requests per minute.
+- On the warehouse side, the connection is set in Settings (administrators).
+  - It is checked before it is saved, and the secret is never shown again.
+  - Plain `http://` is refused, except to the same computer.
 
 **Admin**
 - bcrypt (cost 12) password hashes.
@@ -24,6 +30,38 @@
   - rate limit.
 - Passwords: temporary passwords allow only changing them; minimum length and letters + digits.
 - Permissions are enforced on the server for every route, never only by hiding buttons.
+
+**Secrets entered in the admin** (the mail password, warehouse keys)
+- Encrypted at rest with AES-256-GCM. The key is `SHOP_SECRETS_KEY`, or one derived from
+  `SHOP_JWT_SECRET` (HKDF).
+- A changed key makes them unreadable: the admin then asks for them again. Nothing else is
+  affected.
+- Write-only: never returned by the API. The audit log records that they changed, never the
+  value.
+
+**E-mail**
+- The mail server is checked (connection and sign-in) before it is saved.
+- A password is never sent unencrypted to another computer: "no encryption" is accepted only
+  for a mail server on the same machine.
+- Links in e-mails use the configured public address, never the address a request came to. A
+  forged `Host` header therefore cannot put an attacker's site in a password-reset link.
+- Messages are queued in the order's transaction, so no order waits on the mail server. They
+  are marked `Auto-Submitted`, so out-of-office replies do not loop.
+
+**Backups**
+- Daily backups are files readable only by the shop's account (0600), in their own volume.
+- Only administrators list and download them, and every download is recorded in the audit
+  log.
+- Restore is possible only from the server's command line. A stolen admin session can never
+  replace the shop's data.
+- A restore checks the whole file first and keeps a copy of the current data. It applies all
+  or nothing, then ends every staff and customer session.
+
+**HTTPS (Docker)**
+- Caddy in front, with automatic certificates, HSTS and a redirect from plain HTTP.
+- The session cookie is `Secure` and `HttpOnly` over HTTPS.
+- The database port is never published.
+- All of this is checked in CI by `deploy/test/shop-docker.sh`.
 
 **Data exposure**
 - The store API never returns purchase prices, suppliers, stock values, unpublished or
@@ -73,6 +111,5 @@
 ## Still to do (before going live)
 
 - Multi-factor authentication for administrators.
-- An HTTPS reverse proxy in front of the shop (Caddy configuration as for the warehouse).
 - Dependency scanning in CI for the shop workspace (`npm audit` runs for the whole lockfile).
-- A security review after the admin UI exists.
+- An external security review (penetration test) of the deployed shop.

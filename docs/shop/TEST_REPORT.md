@@ -1,54 +1,99 @@
 # E-shop test report
 
-**Date:** 2026-12-01.
+**Date:** 2026-12-01 (version 1.6.0).
 
 **Environment:**
 - Linux container, Node 22.23.
-- Built-in PostgreSQL (PGlite 0.5.8) and a PostgreSQL 16.15 server.
+- Built-in PostgreSQL (PGlite 0.5.8) and a PostgreSQL 16.15 server. CI also runs every suite
+  on PostgreSQL 18.
 - Chromium (Playwright) for the browser test.
+- Docker 29.9: the shop image with PostgreSQL 18.7 and Caddy 2.11.
 
-Every number below comes from runs in this environment.
+Every number below comes from runs in this environment. CI runs the same suites on every
+change.
 
 ## Automated tests
 
 | Suite | Result |
 |---|---|
-| `shop/tests/sync.test.ts`: warehouse receiver (signatures, replay, versions, duplicates, ownership, held lists, roles) | 20 passed |
-| `shop/tests/warehouse-e2e.test.ts`: real warehouse server → real shop over HTTP (A–G, I, J, M, P) | 14 passed |
-| `shop/tests/commerce-e2e.test.ts`: orders with the real warehouse and an imitation of Stripe's API | 19 passed |
-| `shop/tests/imports.test.ts`: XXE, SSRF, Excel/CSV/XLS/XML imports, staged products, images, feeds (H, L) | 16 passed |
-| `shop/tests/web.test.ts`: robots, sitemap, server-rendered SEO | 3 passed |
-| `shop/tests/sync.test.ts`: sizes arriving before their parent, stock counted once | 1 passed |
-| **Shop total** | **73 / 73** on the built-in DB, **73 / 73** on PostgreSQL 16 |
-| `server/tests/*`: warehouse, including the outbox (11) | 250 passed, 6 skipped (S3 tests; they run in CI) |
+| `sync.test.ts`: the warehouse receiver (signatures, replay, versions, duplicates, ownership, held lists, roles, sizes before their parent) | 21 passed |
+| `warehouse-e2e.test.ts`: real warehouse server → real shop over HTTP (A–G, I, J, M, P) | 14 passed |
+| `connection-e2e.test.ts`: connecting from Settings → E-shop with a key made in the shop admin; every wrong value explained; survives a restart | 6 passed |
+| `keys.test.ts`: integration keys made, listed without secrets, revoked; secrets encrypted at rest | 5 passed |
+| `commerce-e2e.test.ts`: orders with the real warehouse and an imitation of Stripe's API | 19 passed |
+| `email.test.ts`: mail server checked before saving, queue, retries, refusals, outages, 48-hour limit, sending again, environment settings, error wording | 24 passed |
+| `backup.test.ts`: exact round trip of every table, sign-out, damaged and newer files refused, older backups, retention, admin routes; PostgreSQL ↔ built-in in both directions | 11 passed |
+| `imports.test.ts`: XXE, SSRF, Excel/CSV/XLS/XML imports, staged products, images, feeds (H, L) | 16 passed |
+| `web.test.ts`: robots, sitemap, server-rendered SEO | 3 passed |
+| **Shop total** | **119 / 119** on PostgreSQL 16. **118 / 118** on the built-in database, where the one cross-engine test needs a server and is skipped. |
+| `server/tests/*`: the warehouse, including the outbox and the e-shop connection | 250 passed, 6 skipped (S3 tests; they run in CI), on both databases |
 | `e2e/shop.e2e.mjs`: real browser (see below) | passed |
+| `deploy/test/shop-docker.sh`: the shop in Docker (see below) | passed |
 | Typecheck: server, client, shop, shop-web | passed |
+
+The e-mail tests use a small local mail server (`shop/tests/fakeSmtp.ts`). It accepts or
+refuses sign-ins, recipients and messages on demand, and can be stopped to imitate an outage.
 
 ## Browser test, step by step (`e2e/shop.e2e.mjs`)
 
-1. **Warehouse.** A product is created through its API: `E2E 100`, barcode
-   `0012345678905`, 3 pieces, 59.90.
-2. **Shop admin** (desktop):
-   - the product appears;
+1. **Warehouse.** A product is created through its API: `E2E 100`, barcode `0012345678905`,
+   3 pieces, 59.90.
+2. **Connecting, from the screens:**
+   - shop admin, *Warehouse sync → New key*: the three values are read from the dialog;
+   - warehouse, *Settings → E-shop*: they are typed in, *Check connection*, *Connect*;
+   - the card shows "Connected".
+3. **Shop admin** (desktop):
+   - the product arrives;
    - a title and short description are written, a PNG image is uploaded, the product is
      published;
    - a shipping method is created (3,50 €, free over 50 €, cash-on-delivery fee 2 €);
-   - the store is opened.
-3. **Import center:**
-   - a Greek CSV is uploaded and previewed (1 change, 1 new for the warehouse) and applied;
+   - the store name, e-mail and public address are set, and the store is opened.
+4. **E-mail:**
+   - the mail server is entered with a wrong password, and is refused with the Greek
+     explanation;
+   - with the right one it is checked and saved;
+   - a test message arrives at the local mail server.
+5. **Backups:** one is made now, listed, and downloaded (`eshop_…_manual.jsonl.gz`).
+6. **Import center:**
+   - a Greek CSV is previewed (1 change, 1 new for the warehouse) and applied;
    - the new product is listed for the warehouse with the Excel download.
-4. **Storefront** (phone viewport):
-   - the product page has server-rendered Product structured data (price 59.90, InStock)
-     and no purchase price;
+7. **Storefront** (phone viewport):
+   - the product page has server-rendered Product structured data (59.90, InStock), and no
+     purchase price;
    - 2 pieces go into the cart (119,80 €);
-   - checkout with cash on delivery shows 121,80 € (free shipping plus 2,00 €);
-   - the order is placed.
-5. **Warehouse.** It made the dispatch document by itself: stock 3 → 1.
-6. **Admin.** The order shows "Βγήκε από την αποθήκη" and is shipped with ACS-998877; the
-   customer's order page shows the tracking number.
+   - checkout with cash on delivery shows 121,80 €, and the order is placed;
+   - a wrong sign-in shows "Λάθος e-mail ή κωδικός." (Greek error messages).
+8. **Order e-mail:**
+   - "Λάβαμε την παραγγελία σας …" reaches the customer, from the store's name;
+   - its link opens the order (121,80 €).
+9. **Warehouse.** It made the dispatch document by itself: stock 3 → 1.
+10. **Admin, shipping:**
+    - the order shows "Βγήκε από την αποθήκη" and is shipped with ACS-998877;
+    - the shipping e-mail carries the tracking number;
+    - *Notifications & e-mail* lists every message as sent;
+    - the customer's order page shows the tracking number.
 
-Measured in the earlier manual run with separate processes: a stock change reached the shop
+Measured in an earlier manual run with separate processes: a stock change reached the shop
 database in 544–651 ms.
+
+## Docker test, step by step (`deploy/test/shop-docker.sh`)
+
+1. The image is built, and the shop starts with its own PostgreSQL 18. The database port is
+   not published.
+2. Health, the admin and the storefront answer.
+3. Signing in with the administrator from `shop/.env`.
+4. Backups:
+   - one from the admin and one from the command line;
+   - the download is a gzip file.
+5. Restore:
+   - a setting is changed, then the backup is restored from the command line;
+   - the old session no longer works, and the setting is back;
+   - a backup of the data before the restore exists;
+   - a bad file is refused.
+6. The containers are recreated: the data and the backups are still there.
+7. HTTPS with Caddy:
+   - the shop answers over HTTPS with HSTS, and plain HTTP is redirected (308);
+   - the session cookie is `Secure` and `HttpOnly`.
 
 ## Performance: 50,000 products
 
@@ -74,12 +119,15 @@ Fixes (migration 4 and `lib/catalog.ts`):
   which grew with every product);
 - the store list sorts and cuts the page before computing availability with sizes.
 
-100,000 products were not measured.
+Backups are written and read one row at a time, so their size is not limited by memory. Their
+speed at 50,000 products was not measured.
 
 ## Not tested
 - Real Stripe (test-mode keys): BLOCKED on the owner's account. The integration is tested
   against an imitation of Stripe's API (sessions, signed webhooks, refunds).
-- E-mail delivery: no provider configured. Messages are stored and shown as not sent.
-- Docker images of the shop: no Docker daemon in this container.
+- Delivery to real mailboxes, and TLS/STARTTLS to a real mail server: these need the owner's
+  e-mail account. The SMTP client is tested against a local mail server without encryption
+  (sign-in, refusals, outages).
+- A public deployment with a real domain and certificate. HTTPS is tested with Caddy's local
+  certificate for `localhost`.
 - Load at 100,000 products (50,000 measured above). No concurrent-users load test.
-- The warehouse desktop app connected to a shop.

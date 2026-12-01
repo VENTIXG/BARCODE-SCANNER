@@ -5,21 +5,31 @@ document is the contract, also for any other system that should feed the shop.
 
 ## Connecting the two
 
-1. Create a key on the shop side:
-   `npm run create-admin -w shop -- key`.
-   It prints a key id and a secret.
-2. Shop: `WAREHOUSE_KEYS=<id>:<secret>`.
-   * Two pairs, comma separated, are accepted at the same time. That is how a key is rotated:
-     add the new key, switch the warehouse to it, then remove the old one.
-3. Warehouse (`.env`, or the environment of the server/desktop app):
-   * `SHOP_SYNC_URL=https://shop.example.com`
-   * `SHOP_SYNC_KEY_ID=<id>`
-   * `SHOP_SYNC_SECRET=<secret>`
-4. Restart the warehouse server. Every product is sent on the first connection, then every
-   change within about a second.
-5. Check the connection:
-   * on the warehouse, `GET /api/shop-sync` (administrators);
-   * on the shop, the admin's `GET /api/admin/integration`.
+From the two screens (no files to edit, no restart):
+
+1. **Shop admin → Warehouse sync → New key.** It shows the shop's address, a key id and a
+   secret. The secret is shown only this once and stored encrypted.
+2. **Warehouse app → Settings → E-shop.** Paste the three values, press **Check
+   connection**, then **Connect**.
+   - The check signs a real request to the shop.
+   - Wrong values are explained: unknown or revoked key, wrong secret, clock difference,
+     no shop at that address.
+
+Every product is sent at once, then every change within about a second. The same card shows
+the queue, failures and the last delivery. It also has *Send now*, *Retry failed* and *Send
+everything again*.
+
+To rotate a key: make a new key, enter it in the warehouse, then revoke the old one in the
+shop. A revoked key is refused at once.
+
+The environment can be used instead (for automated installations); it then wins over the
+screens:
+* Shop: `WAREHOUSE_KEYS=<id>:<secret>[,<id2>:<secret2>]`. `npm run create-admin -w shop -- key`
+  prints a pair.
+* Warehouse: `SHOP_SYNC_URL`, `SHOP_SYNC_KEY_ID`, `SHOP_SYNC_SECRET`.
+
+Checking from scripts: `GET /api/shop-sync` on the warehouse (administrators), and the
+shop admin's `GET /api/admin/integration`.
 
 **HTTPS** is required. The warehouse refuses `http://` except to the same computer, or with
 `SHOP_SYNC_ALLOW_HTTP=true` on a private network.
