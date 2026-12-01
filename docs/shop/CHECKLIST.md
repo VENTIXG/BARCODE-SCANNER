@@ -31,6 +31,8 @@ Evidence: [TEST_REPORT.md](TEST_REPORT.md).
   orientation, served by /media/:id?w= with srcset on the storefront: PASS.
 - [ ] Images in S3-compatible storage: NOT STARTED. Images (and their copies) are in
   PostgreSQL, which keeps backups in one file.
+
+## Phase 3: Imports — PASS
 - [x] Excel (.xlsx/.xls), CSV and XML files.
   - Greek and English column detection, editable mapping, saved templates.
   - Preview row by row, apply, history, CSV issue report.
