@@ -14,6 +14,7 @@ import { mountWeb } from './web.js';
 import { shopperRouter } from './routes/shopper.js';
 import { paymentsRouter } from './routes/payments.js';
 import { commerceRouter } from './routes/adminCommerce.js';
+import { importsRouter } from './routes/imports.js';
 
 export function createApp() {
   const app = express();
@@ -81,7 +82,7 @@ export function createApp() {
   app.use('/api/admin', requireAdmin, (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
-  }, adminRouter, commerceRouter);
+  }, adminRouter, commerceRouter, importsRouter);
 
   app.use('/api', notFoundHandler);
   mountWeb(app);

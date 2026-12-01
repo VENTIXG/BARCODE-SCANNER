@@ -5,56 +5,54 @@
 **Environment:**
 - Linux container, Node 22.23.
 - Built-in PostgreSQL (PGlite 0.5.8) and a PostgreSQL 16.15 server.
-- Every number below comes from a run in this environment. Nothing is estimated.
+- Chromium (Playwright) for the browser test.
+
+Every number below comes from runs in this environment.
 
 ## Automated tests
 
-| Suite | Where | Result |
-|---|---|---|
-| Shop receiver: auth, versions, duplicates, ownership, held lists, roles, settings | `shop/tests/sync.test.ts` | 20/20 passed (built-in DB and PostgreSQL 16) |
-| End to end, real warehouse server → real shop server over HTTP | `shop/tests/warehouse-e2e.test.ts` | 14/14 passed (shop on disk and on PostgreSQL 16) |
-| Warehouse outbox: triggers, versions, restore, backoff, signature | `server/tests/shop-outbox.test.ts` | 11/11 passed (built-in DB and PostgreSQL 16) |
-| Every earlier warehouse test (regressions) | `server/tests/*` | 250 passed, 6 skipped (S3 tests; they run in CI) |
-| Typecheck (server, client, shop) | `npm run typecheck` | passed |
+| Suite | Result |
+|---|---|
+| `shop/tests/sync.test.ts`: warehouse receiver (signatures, replay, versions, duplicates, ownership, held lists, roles) | 20 passed |
+| `shop/tests/warehouse-e2e.test.ts`: real warehouse server → real shop over HTTP (A–G, I, J, M, P) | 14 passed |
+| `shop/tests/commerce-e2e.test.ts`: orders with the real warehouse and an imitation of Stripe's API | 19 passed |
+| `shop/tests/imports.test.ts`: XXE, SSRF, Excel/CSV/XLS/XML imports, staged products, images, feeds (H, L) | 16 passed |
+| `shop/tests/web.test.ts`: robots, sitemap, server-rendered SEO | 3 passed |
+| **Shop total** | **72 / 72** on the built-in DB, **72 / 72** on PostgreSQL 16 |
+| `server/tests/*`: warehouse, including the outbox (11) | 250 passed, 6 skipped (S3 tests; they run in CI) |
+| `e2e/shop.e2e.mjs`: real browser (see below) | passed |
+| Typecheck: server, client, shop, shop-web | passed |
 
-## Acceptance tests (end to end)
+## Browser test, step by step (`e2e/shop.e2e.mjs`)
 
-Every change was made through the warehouse's own API, and the warehouse's sender delivered
-it. Results were checked in the shop's admin and public APIs.
+1. **Warehouse.** A product is created through its API: `E2E 100`, barcode
+   `0012345678905`, 3 pieces, 59.90.
+2. **Shop admin** (desktop):
+   - the product appears;
+   - a title and short description are written, a PNG image is uploaded, the product is
+     published;
+   - a shipping method is created (3,50 €, free over 50 €, cash-on-delivery fee 2 €);
+   - the store is opened.
+3. **Import center:**
+   - a Greek CSV is uploaded and previewed (1 change, 1 new for the warehouse) and applied;
+   - the new product is listed for the warehouse with the Excel download.
+4. **Storefront** (phone viewport):
+   - the product page has server-rendered Product structured data (price 59.90, InStock)
+     and no purchase price;
+   - 2 pieces go into the cart (119,80 €);
+   - checkout with cash on delivery shows 121,80 € (free shipping plus 2,00 €);
+   - the order is placed.
+5. **Warehouse.** It made the dispatch document by itself: stock 3 → 1.
+6. **Admin.** The order shows "Βγήκε από την αποθήκη" and is shipped with ACS-998877; the
+   customer's order page shows the tracking number.
 
-| Test | Result | Evidence |
-|---|---|---|
-| A | PASS | `ABC 123` / `0012345678905` / 15 / 12.5000 / 19.90 arrived exactly; draft by default; published, it is public without the purchase price |
-| B | PASS | 15 → 8 physical. With 2 reserved, available is 6 (reservations set directly, because orders do not exist yet) |
-| C | PASS | 0: shown as unavailable; with "hide": not listed |
-| D | PASS | 20: available again |
-| E | PASS | 19.90 → 24.90; price history `19.90>24.90`. An override wins until removed |
-| F | PASS | Inactive: hidden; active again: back. Deleted: archived, movement history kept |
-| G | PASS | Three-row five-column import (decimal comma, Greek SKU, empty selling price): exact values in the shop |
-| I | PASS | The same event resent: `duplicate`, stock changed once. Full re-send: no new movements |
-| J | PASS | Shop stopped: the change queued with a retry time; two changes coalesced; shop back: delivered, stock correct |
-| L | PASS | Empty full list: held, nothing archived. List missing too many: held until applied by an admin. XML feeds: not built |
-| M | PASS | Shop database closed and reopened: products, versions, events identical; keeps receiving |
-| N | PASS | No session: 401. Read-only role: no edits, no purchase prices. No CSRF header: 403. 5 wrong passwords: locked |
-| P | PASS | Title, texts, SEO, category, brand, image, slug and publication unchanged after warehouse name, price and stock changes |
-| H, K, O | NOT STARTED | XML feeds, orders and checkout are later phases |
-
-## Manual run with real processes
-
-The warehouse server (`server/src/index.ts`) and the shop server (`shop/src/index.ts`, on
-PostgreSQL 16) were started as separate processes, the way they run in production:
-
-- A product created through the warehouse API appeared in the shop database automatically
-  (no manual trigger), with SKU spaces, barcode zeros, 15 units, 12.5000 and 19.90.
-- Three stock counts reached the shop database after **651 ms, 544 ms and 625 ms**. This
-  includes the sender's 0.5 s wait, which batches bursts of changes. Measured on one machine,
-  without network distance.
+Measured in the earlier manual run with separate processes: a stock change reached the shop
+database in 544–651 ms.
 
 ## Not tested
-
-- Docker images: the container has no Docker daemon.
-  - The warehouse image is built by CI. Its Dockerfile gained one line, `COPY shop/package.json`.
-  - The shop image has not been built yet.
-- Load: the shop has not been load-tested with 10k–100k products yet.
-- The warehouse desktop app with a shop connection: not run. It reads the same environment
-  variables.
+- Real Stripe (test-mode keys): BLOCKED on the owner's account. The integration is tested
+  against an imitation of Stripe's API (sessions, signed webhooks, refunds).
+- E-mail delivery: no provider configured. Messages are stored and shown as not sent.
+- Docker images of the shop: no Docker daemon in this container.
+- Load: 10k–100k products in the shop.
+- The warehouse desktop app connected to a shop.

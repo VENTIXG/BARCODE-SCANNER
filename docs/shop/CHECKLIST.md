@@ -1,139 +1,131 @@
 # E-shop implementation checklist
 
-The persistent record of what exists, so work continues reliably across sessions. Statuses:
-**PASS** (built and tested), **PARTIAL** (part built, the rest listed), **NOT STARTED**,
-**BLOCKED** (needs something only the owner can provide). Test evidence:
-[TEST_REPORT.md](TEST_REPORT.md).
+This is the persistent record of what exists, so work continues reliably across sessions.
+
+Statuses:
+- **PASS**: built and tested.
+- **PARTIAL**: part built; the rest is listed.
+- **NOT STARTED**.
+- **BLOCKED**: needs something only the owner can provide.
+
+Evidence: [TEST_REPORT.md](TEST_REPORT.md).
 
 ## Phase 1: Architecture and foundation — PASS
-
 - [x] Audit of the warehouse application.
-  - Express 5, TypeScript, PostgreSQL / PGlite, React 19 / Vite.
-  - Products with sizes as child products.
-  - Stock only through `inventory_transactions`.
-  - Every write already serialized.
-- [x] Architecture, field ownership and decisions: [ARCHITECTURE.md](ARCHITECTURE.md).
-- [x] `shop/` workspace, its own PostgreSQL database and migrations, Dockerfile and
-  `docker-compose.shop.yml`, `.env.example`.
+- [x] Architecture and field ownership: [ARCHITECTURE.md](ARCHITECTURE.md).
+- [x] Workspaces `shop/` (API) and `shop-web/` (admin and storefront). The shop has its own
+  PostgreSQL and migrations 1–3.
+- [x] Docker files, `.env.example`.
 
-## Phase 2: Core backend — PARTIAL
-
+## Phase 2: Core backend — PASS
 - [x] Products (shop fields), inventory (physical / reserved / available), movements, price
-  history: PASS.
-- [x] Brands, categories (tree, no cycles): PASS (API; tests cover create and assign).
-- [x] Staff authentication:
-  - httpOnly SameSite=strict cookie and a CSRF header;
-  - lockout after 5 failures;
-  - temporary passwords must be changed;
-  - logout ends every session.
-  - Status: PASS.
-- [x] Roles and permissions enforced on the server (7 roles); purchase prices restricted:
-  PASS.
-- [x] Audit log of admin actions: PASS (written; list endpoint).
+  history.
+- [x] Brands and categories (tree), images (stored in PostgreSQL).
+- [x] Staff authentication: cookies, CSRF header, lockout, temporary passwords, token
+  versions.
+- [x] Seven roles enforced on the server.
+- [x] Audit log.
 - [ ] Multi-factor authentication for administrators: NOT STARTED.
-- [ ] Password reset by e-mail: NOT STARTED (needs the e-mail provider).
-- [ ] Image storage in S3-compatible object storage: NOT STARTED.
-  - Images are in PostgreSQL today, as in the warehouse.
-  - No resizing or optimisation yet.
+- [ ] Images in S3-compatible storage, plus resized variants: NOT STARTED. Images are in
+  PostgreSQL today.
 
-## Phase 3: Imports in the shop — NOT STARTED
-
-Excel products already reach the shop **through the warehouse import** (Test G, PASS).
-
-Not started:
-
-- [ ] Shop-side Excel/CSV/XML import center with mapping templates, preview and history.
-- [ ] Automatic XML feeds:
-  - schedule, XXE and SSRF protection, snapshot vs incremental, pause;
-  - feeds that change stock must go through the warehouse (it owns stock).
+## Phase 3: Imports — PASS
+- [x] Excel (.xlsx/.xls), CSV and XML files.
+  - Greek and English column detection, editable mapping, saved templates.
+  - Preview row by row, apply, history, CSV issue report.
+- [x] Products the warehouse lacks are staged and exported as its five-column Excel. Stock is
+  never changed by shop imports.
+- [x] Images by URL, downloaded in the background, with SSRF protection.
+- [x] Automatic XML/CSV feeds.
+  - Schedule (5′ to daily), authentication header, change detection, snapshot vs
+    incremental.
+  - Safety limit; empty or broken feeds change nothing.
+  - Pause, run now, run history, failure notifications.
+- [x] XXE-proof XML parser; SSRF-protected downloads.
 
 ## Phase 4: Warehouse integration — PASS
+- [x] Outbox filled by triggers, signed push, retries and backoff, coalescing, full
+  comparison.
+- [x] Events with ids, versions and per-event results; safety-held full lists; heartbeat.
+- [x] Stock commitments: the warehouse collects them and posts a dispatch or receipt
+  document exactly once.
+  - It sends its new stock before acknowledging.
+  - A refusal (not enough stock) flags the order.
+- [ ] A warehouse screen for the connection settings: NOT STARTED.
+  - Today: environment variables plus the `/api/shop-sync` API.
 
-- [x] Transactional outbox in the warehouse (triggers; every write path) and the sender:
-  - retries and backoff up to 1 h, nothing dropped;
-  - coalescing;
-  - status, retry and full-sync endpoints.
-- [x] Signed API (HMAC, timestamp window, replay protection, key rotation) and rate limit.
-- [x] Events:
-  - product.created / updated / restored / archived;
-  - inventory.updated / adjusted;
-  - price.updated;
-  - catalog.snapshot.
-- [x] Event ids (duplicates), versions (out of order), per-event results, sync history.
-- [x] Full comparison with safety limits (empty list or too many missing → held for an
-  administrator).
-- [x] Backup restore in the warehouse → full list sent.
-- [ ] A warehouse screen for the connection.
-  - Today: `.env` plus the `/api/shop-sync` API.
-  - The desktop app has no settings field yet: NOT STARTED.
-- [ ] Notifications (e-mail) for failing deliveries and held lists: NOT STARTED.
-  - They are visible in both admin APIs.
+## Phase 5: Admin dashboard — PASS
+- [x] Dashboard, products, product page, orders, customers, categories and brands.
+- [x] Shipping, VAT, coupons; imports and feeds; warehouse sync.
+- [x] Notifications and e-mails; users and audit; settings.
+- [x] Greek interface, mobile layout, light and dark.
 
-## Phase 5: Admin dashboard (UI) — NOT STARTED
+## Phase 6: E-commerce backend — PASS
+The external pieces are listed as BLOCKED below.
+- [x] Customers (accounts, addresses, verification and reset links).
+- [x] Guest and customer carts, merged at sign-in.
+- [x] Server-side pricing and VAT; discounts; shipping; COD fee.
+- [x] Atomic reservations (the last unit sold once); expiry; cancellations; returns;
+  refunds.
+- [x] Payments: cash on delivery, bank transfer, card through Stripe Checkout.
+  - Signed webhooks, processed once, amount checked.
+  - Tested against an imitation of Stripe's API.
+- [ ] **BLOCKED**: Stripe in test mode with real keys. Needs the owner's Stripe account.
+- [ ] **BLOCKED**: sending e-mail. Needs an e-mail provider; messages are kept in the admin
+  and marked "not sent".
+- [ ] Courier integrations (ACS, ELTA …): NOT STARTED. Tracking numbers are entered by hand.
+- [ ] Invoices / myDATA: NOT STARTED. Needs the accountant's requirements.
 
-The **admin API** is complete for products, publication, bulk actions, images, brands,
-categories, settings, integration, users and audit (PASS).
-
-The **web interface** that uses it is not built yet. Until then products can only be managed
-through the API, so this is the next priority.
-
-## Phase 6: E-commerce backend — NOT STARTED
-
-Customers, carts, checkout with server-side prices, atomic reservations (the `reserved` column
-and the availability formula exist and are tested), orders, payments (Stripe or another
-provider; bank transfer; cash on delivery), shipping, taxes, discounts, returns and refunds.
-
-## Phase 7: Storefront — NOT STARTED
-
-The public read API exists (PASS):
-
-- list with search (accent-insensitive, SKU or barcode), category / brand / price filters,
-  sorting and pagination;
-- product page with sizes and images;
-- categories, brands, store mode.
+## Phase 7: Storefront — PASS
+- [x] Home, catalog, categories, brands, search (accent-insensitive, SKU and barcode),
+  filters, sorting, pagination.
+- [x] Product page with sizes; cart; checkout; order page; account; information pages;
+  coming-soon mode.
+- [x] SEO from the server: title, description, canonical, Open Graph, Product structured
+  data; robots.txt; sitemap.xml.
+- [ ] Language switch (English): NOT STARTED. Texts are Greek in the components.
 
 ## Phase 8–9: Hardening and deployment — PARTIAL
-
-- [x] Tests on the built-in PostgreSQL and on a PostgreSQL server; CI runs them.
-- [ ] Load tests at 10k / 50k / 100k products for the shop: NOT STARTED.
-- [ ] Shop backups (pg_dump schedule) and restore drill: NOT STARTED.
-- [ ] HTTPS reverse proxy for the shop (reuse `deploy/server/caddy`): NOT STARTED.
-- [ ] Docker images built and run: NOT TESTED. No Docker daemon in the development container;
-  CI builds the warehouse image.
+- [x] Tests on the built-in PostgreSQL and on a PostgreSQL server; a real-browser test; CI
+  runs them all.
+- [ ] Load tests of the shop at 10k / 50k / 100k products: NOT STARTED.
+- [ ] Automated shop backups (schedule and retention) and a restore drill: NOT STARTED.
+  Manual commands are in [DEPLOYMENT.md](DEPLOYMENT.md).
+- [ ] **BLOCKED**: production deployment. Needs a server or VPS, a domain and HTTPS.
+- [ ] Docker image of the shop built and run: NOT TESTED (no Docker daemon here).
+- [ ] Rate limiting with a shared store (several shop instances): NOT STARTED. Fine for one
+  instance.
 
 ## Acceptance tests (specification §32)
 
 | Test | Status |
 |---|---|
 | A Product creation | PASS |
-| B Quantity update | PASS (reservations set directly: orders not built) |
+| B Quantity update, with reservations | PASS |
 | C Out of stock (show / hide) | PASS |
 | D Restocking | PASS |
 | E Price update (and override) | PASS |
-| F Product removal (inactive / deleted → archived) | PASS |
-| G Excel import (through the warehouse) | PASS |
-| H XML synchronization | NOT STARTED |
+| F Product removal | PASS |
+| G Excel import | PASS (warehouse import → shop; shop content import) |
+| H XML synchronization | PASS |
 | I Duplicate events | PASS |
 | J Offline recovery | PASS |
-| K Concurrent orders | NOT STARTED (no orders yet) |
-| L Malformed or empty full list | PASS for the warehouse product list; NOT STARTED for XML feeds |
+| K Concurrent orders for the last unit | PASS (5 buyers → 1 order) |
+| L Malformed or empty feed | PASS |
 | M Persistence across restarts | PASS |
-| N Authorization (staff roles, no session) | PASS. Customer accounts: NOT STARTED |
-| O Historical order integrity | NOT STARTED (no orders yet) |
+| N Authorization (customer vs admin, roles) | PASS |
+| O Historical order integrity | PASS |
 | P Content preservation | PASS |
 
 ## Needed from the owner before going live
-
-- Hosting for the shop: a server or VPS with Docker, a PostgreSQL database, and a domain with
-  HTTPS.
-- Payment provider account (e.g. Stripe), plus bank details for transfers.
-- E-mail provider (SMTP or an API) for order and password e-mails.
-- Greek VAT, invoicing (myDATA) and legal texts, verified by the accountant.
-- Courier choice for shipping integration.
+- Hosting (server or VPS with Docker), a domain with HTTPS.
+- Stripe account (or another card provider), and bank details for transfers.
+- E-mail provider.
+- Accountant: VAT rates, invoicing (myDATA), legal texts.
+- Courier choice.
 
 ## Changelog
-
-- **2026-12-01**: Phase 1 and the warehouse integration (Phase 4).
-  - Shop core backend: catalog, inventory, admin API, store read API.
-  - Warehouse outbox and sender (migration 103).
-  - Documentation and tests.
+- **2026-12-01, part 4**: imports and feeds (Phase 3); guides.
+- **2026-12-01, part 3**: admin dashboard and storefront (`shop-web`), server-side SEO.
+- **2026-12-01, part 2**: orders, carts, payments, reservations, warehouse dispatches.
+- **2026-12-01, part 1**: foundation and warehouse integration.

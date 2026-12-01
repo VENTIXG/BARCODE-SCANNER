@@ -15,6 +15,7 @@ import { can, ROLES } from '../lib/permissions.js';
 import { getSettings, saveSettings, settingsSchema } from '../lib/settings.js';
 import { slugify, uniqueSlug } from '../lib/slug.js';
 import { resolveHeldSnapshot } from '../lib/sync.js';
+import { sniffImage } from '../lib/images.js';
 import { actorOf, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { passwordSchema } from './auth.js';
 
@@ -275,14 +276,7 @@ adminRouter.post('/products/bulk', requirePermission('products.publish'), async 
 
 // ---- Images (shop-owned; the synchronization never touches them) -------------------------------
 
-const IMAGE_TYPES: [string, (b: Buffer) => boolean][] = [
-  ['image/jpeg', (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff],
-  ['image/png', (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))],
-  ['image/webp', (b) => b.subarray(0, 4).toString('latin1') === 'RIFF' && b.subarray(8, 12).toString('latin1') === 'WEBP'],
-  ['image/gif', (b) => /^GIF8[79]a$/.test(b.subarray(0, 6).toString('latin1'))],
-];
-/** The type from the file's first bytes; what the browser claims is not trusted. */
-export const sniffImage = (b: Buffer) => IMAGE_TYPES.find(([, test]) => b.length > 12 && test(b))?.[0] ?? null;
+export { sniffImage } from '../lib/images.js';
 
 adminRouter.post(
   '/products/:id/images',

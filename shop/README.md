@@ -6,8 +6,14 @@ admin API (staff) and a public store API (storefront).
 Design: [docs/shop/ARCHITECTURE.md](../docs/shop/ARCHITECTURE.md).
 Integration: [WAREHOUSE_INTEGRATION.md](../docs/shop/WAREHOUSE_INTEGRATION.md).
 Status: [CHECKLIST.md](../docs/shop/CHECKLIST.md).
+Imports: [IMPORT_GUIDE.md](../docs/shop/IMPORT_GUIDE.md).
+Admin guide (Greek): [ADMIN_GUIDE.md](../docs/shop/ADMIN_GUIDE.md).
+Deployment: [DEPLOYMENT.md](../docs/shop/DEPLOYMENT.md).
 Tests: [TEST_REPORT.md](../docs/shop/TEST_REPORT.md).
 Security: [SECURITY.md](../docs/shop/SECURITY.md).
+
+The web pages (admin at `/admin`, storefront at `/`) are in `shop-web/` and are served by this
+server once built (`npm run shop:build`).
 
 ## Run (development)
 

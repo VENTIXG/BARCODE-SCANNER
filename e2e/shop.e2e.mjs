@@ -114,6 +114,19 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await page.getByRole('button', { name: 'Αποθήκευση' }).click();
     await page.getByText('Αποθηκεύτηκε').waitFor();
 
+    // Import center: a CSV with a description for this product and a product the warehouse lacks.
+    await page.goto(`${SHOP}/admin/imports`);
+    const csv = 'Κωδικός;Περιγραφή;Μάρκα;Ποσότητα;Τιμή Πώλησης\nE2E 100;Πλεκτό από μαλλί μερινό.;Atelier;;\nNEW 200;Νέο;Atelier;5;39,90\n';
+    await page.locator('input[type=file]').setInputFiles({ name: 'περιεχόμενο.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    await page.getByText('2 γραμμές').waitFor();
+    await page.getByRole('button', { name: 'Προεπισκόπηση' }).click();
+    await page.getByText('1 νέα για την αποθήκη').waitFor();
+    await page.getByRole('button', { name: 'Εφαρμογή' }).click();
+    await page.getByText(/Ενημερώθηκαν 1 προϊόντα/).waitFor();
+    await page.getByRole('cell', { name: 'NEW 200' }).waitFor();
+    await page.getByRole('button', { name: 'Excel για την αποθήκη' }).waitFor();
+    await shot(page, '08-admin-imports');
+
     // ---- Storefront (a different browser context: a customer) ----
     const customer = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true });
     const store = await customer.newPage();

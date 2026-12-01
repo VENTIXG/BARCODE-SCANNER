@@ -24,6 +24,8 @@ const P = {
   'customers.view': ['SUPER_ADMIN', 'ADMIN', 'ORDER_MANAGER', 'SUPPORT'],
   'commerce.manage': ['SUPER_ADMIN', 'ADMIN'],
   'reports.financial': ['SUPER_ADMIN', 'ADMIN'],
+  'import.run': ['SUPER_ADMIN', 'ADMIN', 'PRODUCT_MANAGER'],
+  'feeds.manage': ['SUPER_ADMIN', 'ADMIN', 'PRODUCT_MANAGER'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof P;
