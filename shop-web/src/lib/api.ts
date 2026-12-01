@@ -1,4 +1,9 @@
-/** JSON calls to the shop API. Changing requests carry the CSRF header the server requires. */
+/**
+ * JSON calls to the shop API. Changing requests carry the CSRF header the server requires.
+ * Errors carry the server's code, with the message in Greek (lib/errors.ts).
+ */
+import { OFFLINE, greekMessage } from './errors';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -15,12 +20,17 @@ async function call<T>(method: string, url: string, body?: unknown, raw?: Blob):
   if (method !== 'GET') headers['x-shop-csrf'] = '1';
   if (body !== undefined) headers['content-type'] = 'application/json';
   if (raw) headers['content-type'] = 'application/octet-stream';
-  const res = await fetch(url, { method, headers, credentials: 'same-origin', body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers, credentials: 'same-origin', body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
+  } catch {
+    throw new ApiError(0, OFFLINE, 'NETWORK');
+  }
   if (res.status === 204) return undefined as T;
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     const e = (json as { error?: { message?: string; code?: string; details?: unknown } }).error;
-    throw new ApiError(res.status, e?.message ?? `HTTP ${res.status}`, e?.code, e?.details);
+    throw new ApiError(res.status, greekMessage(res.status, e?.code, e?.message ?? `HTTP ${res.status}`, e?.details), e?.code, e?.details);
   }
   return ((json as { data?: T }).data ?? json) as T;
 }

@@ -43,7 +43,7 @@ const ERRORS: Record<string, string> = {
 export function mailError(e: unknown): string {
   if (!(e instanceof ApiError)) return (e as Error)?.message ?? String(e);
   const d = (e.details ?? {}) as { detail?: string; portHint?: boolean };
-  if (e.code === 'VALIDATION_ERROR') return `Ελέγξτε τα πεδία (${e.message}).`;
+  if (e.code === 'VALIDATION_ERROR') return e.message;
   const base = ERRORS[e.code ?? ''] ?? e.message;
   return `${base}${d.portHint ? ' Η θύρα 465 χρησιμοποιείται με TLS και η 587 με STARTTLS.' : ''}${d.detail ? ` Απάντηση: ${d.detail}` : ''}`;
 }

@@ -221,6 +221,15 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await shot(store, '05-store-order');
     log('order', number);
 
+    // Customers read Greek, also when something is wrong.
+    const signIn = await customer.newPage();
+    await signIn.goto(`${SHOP}/account`);
+    await signIn.getByLabel('E-mail').fill('maria@example.com');
+    await signIn.getByLabel('Κωδικός').fill('wrong-password-1');
+    await signIn.getByRole('button', { name: 'Σύνδεση', exact: true }).click();
+    await signIn.getByRole('alert').getByText('Λάθος e-mail ή κωδικός.').waitFor();
+    await signIn.close();
+
     // The order e-mail reaches the customer within seconds; its link opens the order.
     const received = await mailTo(`Λάβαμε την παραγγελία σας ${number}`, 'order e-mail');
     assert.deepEqual(received.to, ['maria@example.com']);
