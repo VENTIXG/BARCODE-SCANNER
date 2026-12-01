@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The e-shop's Docker setup, for real (docker-compose.shop.yml):
 #   - builds the image and starts the shop with its own PostgreSQL;
-#   - checks the pages and signs in with the administrator from the environment;
+#   - checks the pages, image resizing (sharp) and signs in with the administrator from the environment;
 #   - makes backups (admin and command line), changes something, restores from the command line
 #     (old sessions end, the change is undone, the data before the restore is kept);
 #   - recreates the containers: the data and the backups are still there;
@@ -83,6 +83,9 @@ curl -sf "$BASE/health" | grep -q '"database":"ok"' || fail "health"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/admin/")" = 200 ] || fail "admin page"
 [ "$(curl -s -o /dev/null -w '%{http_code}' "$BASE/")" = 200 ] || fail "storefront"
 [ -z "$(docker port "$(compose ps -q shop-db)")" ] || fail "the database port is published"
+# Smaller image copies need sharp's native library inside the image.
+compose exec -T shop node -e "require('sharp')({create:{width:800,height:600,channels:3,background:'#c86'}}).resize({width:320}).webp().toBuffer({resolveWithObject:true}).then(r=>console.log('sharp', r.info.width))" \
+  | grep -q '^sharp 320$' || fail "sharp does not work in the image"
 
 step "Signing in; backups from the admin and the command line"
 login "$WORK/jar"

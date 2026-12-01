@@ -1,3 +1,4 @@
+import { sized, srcSet } from '../../lib/images';
 import { Link } from 'react-router-dom';
 import { ImageOff } from 'lucide-react';
 import { money } from '../../lib/format';
@@ -18,7 +19,15 @@ export function ProductCard({ p }: { p: Item }) {
     <Link to={`/p/${p.slug}`} className="group block">
       <div className="relative aspect-[4/5] overflow-hidden rounded-lg bg-surface-2">
         {p.image ? (
-          <img src={p.image} alt={p.title} loading="lazy" className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]" />
+          <img
+            src={sized(p.image, 640)}
+            srcSet={srcSet(p.image)}
+            sizes="(min-width: 1024px) 25vw, (min-width: 640px) 33vw, 50vw"
+            alt={p.title}
+            loading="lazy"
+            decoding="async"
+            className="size-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+          />
         ) : (
           <div className="flex size-full items-center justify-center text-muted"><ImageOff className="size-8" /></div>
         )}

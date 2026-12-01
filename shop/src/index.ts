@@ -38,6 +38,22 @@ const background = setInterval(async () => {
 }, 30_000);
 background.unref();
 
+// Smaller copies of new product images (lib/thumbnails.ts): every few seconds, a few at a time.
+const { processThumbnails } = await import('./lib/thumbnails.js');
+let resizing = false;
+const thumbnails = setInterval(async () => {
+  if (resizing) return;
+  resizing = true;
+  try {
+    await processThumbnails(5);
+  } catch (e) {
+    console.error('[shop] image copies failed', (e as Error).message);
+  } finally {
+    resizing = false;
+  }
+}, 3_000);
+thumbnails.unref();
+
 // E-mail waiting to be sent (written with the order that caused it): every few seconds.
 const { processEmailQueue } = await import('./lib/email.js');
 let mailing = false;

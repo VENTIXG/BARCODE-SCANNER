@@ -702,6 +702,28 @@ export const migrations: Migration[] = [
     ALTER TABLE orders ADD COLUMN invoice JSONB;
     `,
   },
+  {
+    version: 10,
+    name: 'image_variants',
+    sql: /* sql */ `
+    -- Smaller WebP copies of product images (lib/thumbnails.ts), made in the background. An
+    -- image's size, and when its copies were made (NULL: still waiting; also set when it could
+    -- not be read, so it is not tried again).
+    ALTER TABLE product_images ADD COLUMN width INTEGER;
+    ALTER TABLE product_images ADD COLUMN height INTEGER;
+    ALTER TABLE product_images ADD COLUMN variants_at TIMESTAMPTZ;
+    CREATE TABLE product_image_variants (
+      image_id    INTEGER NOT NULL REFERENCES product_images(id) ON DELETE CASCADE,
+      width       INTEGER NOT NULL CHECK (width > 0),
+      height      INTEGER NOT NULL CHECK (height > 0),
+      bytes       INTEGER NOT NULL,
+      data        BYTEA   NOT NULL,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (image_id, width)
+    );
+    CREATE INDEX ix_product_images_waiting ON product_images (id) WHERE variants_at IS NULL;
+    `,
+  },
 ];
 
 export const latestSchemaVersion = Math.max(...migrations.map((m) => m.version));

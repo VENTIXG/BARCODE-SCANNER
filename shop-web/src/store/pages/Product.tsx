@@ -1,3 +1,4 @@
+import { sized, srcSet } from '../../lib/images';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -45,13 +46,24 @@ export function ProductPage() {
       <div className="grid gap-10 lg:grid-cols-2">
         <div>
           <div className="aspect-[4/5] overflow-hidden rounded-lg bg-surface-2">
-            {d.images[image] ? <img src={d.images[image].url} alt={d.images[image].alt} className="size-full object-cover" /> : <div className="flex size-full items-center justify-center text-muted"><ImageOff className="size-10" /></div>}
+            {d.images[image] ? (
+              <img
+                src={sized(d.images[image].url, 1024)}
+                srcSet={srcSet(d.images[image].url)}
+                sizes="(min-width: 1024px) 50vw, 100vw"
+                alt={d.images[image].alt}
+                decoding="async"
+                className="size-full object-cover"
+              />
+            ) : (
+              <div className="flex size-full items-center justify-center text-muted"><ImageOff className="size-10" /></div>
+            )}
           </div>
           {d.images.length > 1 && (
             <div className="mt-3 grid grid-cols-5 gap-2">
               {d.images.map((im, i) => (
                 <button key={im.url} onClick={() => setImage(i)} className={`aspect-square overflow-hidden rounded border-2 ${i === image ? 'border-accent' : 'border-transparent'}`} aria-label={`Φωτογραφία ${i + 1}`}>
-                  <img src={im.url} alt="" className="size-full object-cover" loading="lazy" />
+                  <img src={sized(im.url, 320)} alt="" className="size-full object-cover" loading="lazy" decoding="async" />
                 </button>
               ))}
             </div>

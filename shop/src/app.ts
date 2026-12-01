@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { getDb } from './db/index.js';
+import { variantFor } from './lib/thumbnails.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { requireAdmin } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.js';
@@ -98,15 +99,32 @@ export function createApp() {
     try {
       const n = Number(req.params.id);
       if (!Number.isSafeInteger(n) || n <= 0 || n > 2_147_483_647) return res.status(404).end();
+      const db = getDb();
       // Only images of products that are on the public site.
-      const img = await getDb().get<{ content_type: string; data: Uint8Array }>(
-        `SELECT im.content_type, im.data FROM product_images im JOIN products p ON p.id = im.product_id
+      const pub = await db.get<{ content_type: string; variants_at: string | null }>(
+        `SELECT im.content_type, im.variants_at FROM product_images im JOIN products p ON p.id = im.product_id
           WHERE im.id = ? AND p.status = 'PUBLISHED' AND p.wh_status = 'ACTIVE'`,
         n,
       );
-      if (!img) return res.status(404).end();
-      res.set({ 'Content-Type': img.content_type, 'Cache-Control': 'public, max-age=604800, immutable', 'X-Content-Type-Options': 'nosniff' });
-      res.send(Buffer.from(img.data));
+      if (!pub) return res.status(404).end();
+      // ?w=640: the smallest smaller copy at least that wide (lib/thumbnails.ts), else the original.
+      const wanted = Number(req.query.w);
+      if (Number.isInteger(wanted) && wanted > 0 && wanted <= 4000) {
+        const v = await variantFor(db, n, wanted);
+        if (v) {
+          res.set({ 'Content-Type': 'image/webp', 'Cache-Control': 'public, max-age=604800, immutable', 'X-Content-Type-Options': 'nosniff' });
+          return res.send(Buffer.from(v.data));
+        }
+      }
+      const img = await db.get<{ data: Uint8Array }>('SELECT data FROM product_images WHERE id = ?', n);
+      // A copy still being made: the original for now, kept only briefly under this address.
+      const waiting = req.query.w !== undefined && !pub.variants_at;
+      res.set({
+        'Content-Type': pub.content_type,
+        'Cache-Control': waiting ? 'public, max-age=60' : 'public, max-age=604800, immutable',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.send(Buffer.from(img!.data));
     } catch (e) {
       next(e);
     }
