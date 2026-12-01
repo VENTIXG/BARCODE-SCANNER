@@ -25,12 +25,15 @@ RUN npm ci --omit=dev --ignore-scripts -w shop \
   && find node_modules/@electric-sql/pglite/dist \( -name '*.map' -o \( -name '*.tar.gz' ! -name citext.tar.gz ! -name pg_trgm.tar.gz \) \) -delete
 
 FROM node:22-bookworm-slim
-ENV NODE_ENV=production SHOP_PORT=4100 SHOP_TRUST_PROXY=1
+ENV NODE_ENV=production SHOP_PORT=4100 SHOP_TRUST_PROXY=1 SHOP_BACKUP_DIR=/data/backups
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/shop/package.json ./shop/package.json
 COPY --from=build /app/shop/dist ./shop/dist
 COPY --from=build /app/shop-web/dist ./shop-web/dist
+# Daily backups (lib/backup.ts) go to /data/backups: mount a volume there.
+RUN mkdir -p /data/backups && chown -R node:node /data
+VOLUME ["/data"]
 USER node
 EXPOSE 4100
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

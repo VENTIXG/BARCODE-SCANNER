@@ -5,6 +5,7 @@ import { api } from '../../lib/api';
 import { Button, Card, Field, Input, Select, Spinner, Textarea } from '../../lib/ui';
 import { PageTitle } from '../App';
 import { useCan } from '../session';
+import { BackupsCard } from './Backups';
 import { EmailSettings } from './EmailSettings';
 
 interface Settings {
@@ -92,6 +93,7 @@ export function SettingsPage() {
           </div>
         </Card>
         {can('settings.manage') && <EmailSettings storeName={s.data?.storeName ?? ''} storeEmail={s.data?.storeEmail ?? ''} />}
+        {can('settings.manage') && <BackupsCard />}
         <Card title="Σελίδες πληροφοριών">
           <p className="mb-3 text-xs text-muted">Το κείμενο εμφανίζεται όπως το γράφετε. Οι όροι και η πολιτική απορρήτου πρέπει να ελεγχθούν από νομικό.</p>
           <div className="space-y-4">

@@ -17,6 +17,7 @@ import { getSettings, saveSettings, settingsSchema } from '../lib/settings.js';
 import { slugify, uniqueSlug } from '../lib/slug.js';
 import { resolveHeldSnapshot } from '../lib/sync.js';
 import { encrypt } from '../lib/secrets.js';
+import { backupDir, backupDue, backupKeep, backupPath, listBackups, runBackup } from '../lib/backup.js';
 import { publicBase } from '../lib/publicUrl.js';
 import { sniffImage } from '../lib/images.js';
 import { actorOf, requirePermission, type AuthedRequest } from '../middleware/auth.js';
@@ -432,6 +433,28 @@ adminRouter.put('/settings', requirePermission('settings.manage'), async (req: A
     return s;
   });
   res.json({ data: saved });
+});
+
+// ---- Backups (made here and downloaded; restored on the server only, lib/backup.ts) ------------
+
+adminRouter.get('/backups', requirePermission('settings.manage'), (_req, res) => {
+  const dir = backupDir();
+  res.json({ data: { folder: dir || null, keep: backupKeep(), due: backupDue(dir), files: listBackups(dir) } });
+});
+
+adminRouter.post('/backups', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
+  const file = await runBackup(getDb(), 'manual');
+  await audit(getDb(), actorOf(req), 'BACKUP.CREATE', 'backup', file.name, { size: file.size });
+  res.status(201).json({ data: file });
+});
+
+adminRouter.get('/backups/:name', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
+  const name = String(req.params.name);
+  const file = backupPath(name);
+  if (!file) throw notFound('Backup not found');
+  // A backup holds every customer's details: who took one is recorded.
+  await audit(getDb(), actorOf(req), 'BACKUP.DOWNLOAD', 'backup', name);
+  res.download(file, name, { headers: { 'Content-Type': 'application/gzip' } });
 });
 
 // ---- Integration ------------------------------------------------------------------------------

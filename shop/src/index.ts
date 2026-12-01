@@ -8,7 +8,8 @@ await initDb();
 await ensureFirstAdmin(getDb());
 const server = http.createServer(createApp());
 server.listen(config.port, () => console.log(`[shop] listening on http://localhost:${config.port} (${config.env})`));
-if (!config.warehouseKeys.size) console.warn('[shop] WAREHOUSE_KEYS is not set: the warehouse cannot send changes yet.');
+if (!config.warehouseKeys.size && !(await getDb().value('SELECT 1 FROM integration_keys WHERE revoked_at IS NULL')))
+  console.warn('[shop] No warehouse key yet: create one in the admin (Warehouse sync → New key) and enter it in the warehouse app.');
 
 // Unpaid orders past their hold: cancelled, stock released (every minute).
 const { expireReservations } = await import('./lib/orders.js');
@@ -53,6 +54,26 @@ const mail = setInterval(async () => {
   }
 }, 5_000);
 mail.unref();
+
+// A backup every day (lib/backup.ts); a failure is told to the owner, once a day at most.
+const { backupDir, backupDue, runBackup } = await import('./lib/backup.js');
+const { notify } = await import('./lib/email.js');
+if (!backupDir()) console.warn('[shop] SHOP_BACKUP_DIR is not set: no automatic backups.');
+const dailyBackup = async () => {
+  try {
+    if (!backupDue()) return;
+    const f = await runBackup(getDb(), 'auto');
+    console.log(`[shop] backup ${f.name} (${Math.round(f.size / 1024)} KB)`);
+  } catch (e) {
+    const message = (e as Error).message;
+    console.error('[shop] backup failed', message);
+    const db = getDb();
+    if (!(await db.value("SELECT 1 FROM notifications WHERE type = 'BACKUP_FAILED' AND created_at > now() - interval '1 day'").catch(() => null)))
+      await notify(db, 'BACKUP_FAILED', `Το αυτόματο αντίγραφο ασφαλείας απέτυχε: ${message}`).catch(() => {});
+  }
+};
+setTimeout(() => void dailyBackup(), 60_000).unref();
+setInterval(() => void dailyBackup(), 30 * 60_000).unref();
 
 const stop = () => {
   server.close(() => closeDb().finally(() => process.exit(0)));

@@ -164,6 +164,14 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     assert.deepEqual(testMail.to, ['info@atelier.test']);
     await shot(page, '09-admin-email');
 
+    // Backups: one made now, listed, and downloaded.
+    await page.getByRole('button', { name: 'Αντίγραφο τώρα' }).click();
+    await page.getByText('Έτοιμο:', { exact: false }).waitFor();
+    const download = page.waitForEvent('download');
+    await page.getByRole('link', { name: 'Λήψη' }).first().click();
+    assert.match((await download).suggestedFilename(), /^eshop_\d{4}-\d{2}-\d{2}_\d{6}_manual\.jsonl\.gz$/);
+    await shot(page, '11-admin-backups');
+
     // Import center: a CSV with a description for this product and a product the warehouse lacks.
     await page.goto(`${SHOP}/admin/imports`);
     const csv = 'Κωδικός;Περιγραφή;Μάρκα;Ποσότητα;Τιμή Πώλησης\nE2E 100;Πλεκτό από μαλλί μερινό.;Atelier;;\nNEW 200;Νέο;Atelier;5;39,90\n';
