@@ -4,12 +4,10 @@
  * five predefined entities and numeric character references are understood. Limits on depth,
  * element count and size stop hostile documents.
  */
-/** Names that would reach Object.prototype if they were ever used as plain keys. */
-const UNSAFE_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
-
 export interface XNode {
   name: string;
-  attrs: Record<string, string>;
+  /** A Map: attribute names come from the file and never become object keys. */
+  attrs: Map<string, string>;
   children: XNode[];
   text: string;
 }
@@ -38,7 +36,7 @@ export function parseXml(input: string, opts: { maxDepth?: number; maxElements?:
   const maxDepth = opts.maxDepth ?? 64;
   const maxElements = opts.maxElements ?? 2_000_000;
   const src = input.charCodeAt(0) === 0xfeff ? input.slice(1) : input;
-  const root: XNode = { name: '#document', attrs: Object.create(null), children: [], text: '' };
+  const root: XNode = { name: '#document', attrs: new Map(), children: [], text: '' };
   const stack: XNode[] = [root];
   let i = 0;
   let count = 0;
@@ -79,8 +77,7 @@ export function parseXml(input: string, opts: { maxDepth?: number; maxElements?:
       const m = NAME.exec(src.slice(i + 1, i + 1 + 300));
       if (!m) throw new XmlError(`Malformed tag near ${i}`);
       if (stack.length === 1 && root.children.length) throw new XmlError('More than one root element');
-      // Attribute names come from the file: kept on an object without a prototype.
-      const node: XNode = { name: m[0], attrs: Object.create(null), children: [], text: '' };
+      const node: XNode = { name: m[0], attrs: new Map(), children: [], text: '' };
       let j = i + 1 + m[0].length;
       for (;;) {
         while (/\s/.test(src[j] ?? '')) j++;
@@ -96,7 +93,7 @@ export function parseXml(input: string, opts: { maxDepth?: number; maxElements?:
         if (q !== '"' && q !== "'") throw new XmlError(`Attribute ${a[0]} value not quoted`);
         const close = src.indexOf(q, j + 1);
         if (close < 0) throw new XmlError('Unclosed attribute value');
-        if (!UNSAFE_NAMES.has(a[0])) node.attrs[a[0]] = decode(src.slice(j + 1, close), j);
+        node.attrs.set(a[0], decode(src.slice(j + 1, close), j));
         j = close + 1;
       }
       if (++count > maxElements) throw new XmlError('Too many elements');
@@ -153,11 +150,11 @@ export function flatten(item: XNode): Record<string, string> {
     const t = v.trim();
     if (t) (out[k] ??= []).push(t);
   };
-  for (const [k, v] of Object.entries(item.attrs)) put(`@${local(k)}`, v);
+  for (const [k, v] of item.attrs) put(`@${local(k)}`, v);
   const walk = (n: XNode, prefix: string, depth: number) => {
     for (const c of n.children) {
       const key = prefix ? `${prefix}/${local(c.name)}` : local(c.name);
-      for (const [k, v] of Object.entries(c.attrs)) put(`${key}@${local(k)}`, v);
+      for (const [k, v] of c.attrs) put(`${key}@${local(k)}`, v);
       if (c.children.length && depth < 4) walk(c, key, depth + 1);
       else put(key, c.text);
     }

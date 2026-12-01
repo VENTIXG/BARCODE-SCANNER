@@ -29,8 +29,9 @@ Then connect them from the screens:
 2. Warehouse → *Settings → E-shop*: paste the values, press *Check connection*, then
    *Connect*.
 
-Without `SHOP_ADMIN_EMAIL`/`SHOP_ADMIN_PASSWORD`, a development administrator with a random
-temporary password is printed at the first start.
+Without `SHOP_ADMIN_EMAIL`/`SHOP_ADMIN_PASSWORD`, a development administrator is created at the
+first start. Its random temporary password goes to `SHOP_DATA_DIR/first-admin-password.txt`;
+the log shows only where.
 
 Production: `docker-compose.shop.yml` (PostgreSQL, backups volume, HTTPS with Caddy). The
 settings are in `shop/.env.example`; see [DEPLOYMENT.md](../docs/shop/DEPLOYMENT.md).

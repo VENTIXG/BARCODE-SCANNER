@@ -51,9 +51,10 @@ export async function requireAdmin(req: AuthedRequest, _res: Response, next: Nex
   }
 }
 
-export const requirePermission =
-  (p: Permission) =>
-  (req: AuthedRequest, _res: Response, next: NextFunction) =>
-    req.staff && can(req.staff.role, p) ? next() : next(forbidden());
+/** The permission is kept on the middleware, so the tests can check every route has one. */
+export const requirePermission = (p: Permission) =>
+  Object.assign((req: AuthedRequest, _res: Response, next: NextFunction) => (req.staff && can(req.staff.role, p) ? next() : next(forbidden())), {
+    permission: p,
+  });
 
 export const actorOf = (req: AuthedRequest): Actor => ({ id: req.staff?.id ?? null, email: req.staff?.email ?? 'system', ip: req.ip });

@@ -91,7 +91,8 @@ export async function listPublic(t: Sql, settings: Settings, query: PublicQuery)
         ? `COALESCE(p.discount_price, ${PRICE}) DESC, p.id`
         : query.sort === 'newest'
           ? 'p.created_at DESC, p.id DESC'
-          : `${s.rank} DESC, COALESCE(p.title, p.wh_name), p.id`;
+          : // Relevance first only when searching: a bare constant in ORDER BY would be read as a column number.
+            `${query.q ? `${s.rank} DESC, ` : ''}COALESCE(p.title, p.wh_name), p.id`;
   const from = needsStock ? FROM : FROM_LIGHT;
   const rows = await t.all(
     `WITH page AS (

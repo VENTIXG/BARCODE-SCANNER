@@ -86,12 +86,33 @@ export function requirePasswordChanged(req: Request, _res: Response, next: NextF
   next();
 }
 
+/** The permissions are kept on the middleware, so the tests can check every route has them. */
 export function requirePermission(...permissions: Permission[]) {
-  return (req: Request, _res: Response, next: NextFunction) => {
+  const check = (req: Request, _res: Response, next: NextFunction) => {
     if (!req.user) return next(new HttpError(401, 'Authentication required', 'UNAUTHENTICATED'));
     if (!permissions.every((p) => can(req.user!.role, p))) return next(forbidden());
     next();
   };
+  return Object.assign(check, { permissions });
+}
+
+/**
+ * Defence against cross-site requests, on top of the SameSite=Strict session cookie: a changing
+ * request sent by a page of another origin (a sibling subdomain is "same-site" for cookies) is
+ * refused. Programs that send no Origin (the desktop app's own calls, scripts) are not affected.
+ */
+export function sameOrigin(req: Request, _res: Response, next: NextFunction) {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
+  const origin = req.get('origin');
+  if (origin === undefined) return next();
+  let host = '';
+  try {
+    host = new URL(origin).host;
+  } catch {
+    host = '';
+  }
+  if (!host || host !== req.get('host')) return next(new HttpError(403, 'Request from another site refused', 'CROSS_SITE'));
+  next();
 }
 
 export function actorOf(req: Request): Actor {

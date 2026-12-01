@@ -1,4 +1,7 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import bcrypt from 'bcryptjs';
 import { config } from '../config.js';
 import type { Sql } from '../db/sql.js';
@@ -6,7 +9,8 @@ import type { Sql } from '../db/sql.js';
 /**
  * The first administrator, only when there are no users. Production: SHOP_ADMIN_EMAIL and
  * SHOP_ADMIN_PASSWORD are required (no default credentials). Development without them: a
- * random password is printed once and must be changed at the first sign-in.
+ * random password, written to a file only this account can read (never to the log), that must
+ * be changed at the first sign-in.
  */
 export async function ensureFirstAdmin(t: Sql, log = console.log) {
   if ((await t.value<number>('SELECT COUNT(*) FROM users')) ?? 0) return null;
@@ -29,6 +33,12 @@ export async function ensureFirstAdmin(t: Sql, log = console.log) {
     hash,
     temporary,
   );
-  if (temporary) log(`[shop] Development administrator: ${email} / ${password} (change it at the first sign-in)`);
+  if (temporary) {
+    const dir = process.env.SHOP_DATA_DIR?.trim() || fs.mkdtempSync(path.join(os.tmpdir(), 'shop-admin-'));
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'first-admin-password.txt');
+    fs.writeFileSync(file, `${email}\n${password}\n`, { mode: 0o600 });
+    log(`[shop] Development administrator: ${email}. The temporary password is in ${file} (change it at the first sign-in).`);
+  }
   return email;
 }

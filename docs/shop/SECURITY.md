@@ -81,7 +81,7 @@
 - Request ids on every answer; logs carry no request bodies.
 - No default credentials in production: the first administrator comes from
   `SHOP_ADMIN_EMAIL`/`SHOP_ADMIN_PASSWORD` or the CLI. In development a random temporary
-  password is printed once.
+  password is written to a file only the shop's account can read, never to the log.
 - The warehouse refuses to send over plain HTTP to another computer.
 - The warehouse database is never exposed; the shop has its own.
 
