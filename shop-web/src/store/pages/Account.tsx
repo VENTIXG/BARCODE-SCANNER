@@ -88,6 +88,61 @@ function TokenPage({ kind }: { kind: 'verify' | 'reset' }) {
   );
 }
 
+/** GDPR: download everything about the account, or delete it (the password confirms). */
+function MyData({ onDeleted }: { onDeleted: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const remove = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post('/api/v1/store/account/delete', { password });
+      onDeleted();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="mt-12 border-t border-line pt-6">
+      <h2 className="mb-2 font-medium">Τα δεδομένα μου</h2>
+      <p className="text-sm text-fg-2">Κατεβάστε όσα στοιχεία κρατάμε για εσάς (λογαριασμός, διευθύνσεις, παραγγελίες, μηνύματα) σε αρχείο.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <a href="/api/v1/store/account/export" download className="inline-flex h-10 items-center rounded-md border border-line-strong px-4 text-sm font-medium hover:bg-surface-2">
+          Λήψη των δεδομένων μου
+        </a>
+        {!asking && (
+          <button type="button" onClick={() => setAsking(true)} className="h-10 px-2 text-sm text-bad hover:underline">
+            Διαγραφή λογαριασμού
+          </button>
+        )}
+      </div>
+      {asking && (
+        <form onSubmit={remove} className="mt-4 max-w-md space-y-3 rounded-lg border border-bad/30 bg-bad-soft/40 p-4">
+          <p className="text-sm">
+            Ο λογαριασμός και οι αποθηκευμένες διευθύνσεις θα διαγραφούν οριστικά. Οι παραγγελίες σας φυλάσσονται όσο ορίζει ο νόμος για τα λογιστικά βιβλία, χωρίς
+            σύνδεση με λογαριασμό.
+          </p>
+          <Field label="Ο κωδικός σας (για επιβεβαίωση)">
+            <Input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+          </Field>
+          <ErrorBox error={error} />
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" variant="danger" loading={busy}>
+              Οριστική διαγραφή
+            </Button>
+            <Button onClick={() => (setAsking(false), setPassword(''), setError(null))}>Άκυρο</Button>
+          </div>
+        </form>
+      )}
+    </section>
+  );
+}
+
 function Overview() {
   const me = useMe();
   const qc = useQueryClient();
@@ -112,6 +167,7 @@ function Overview() {
           ))}
         </ul>
       )}
+      <MyData onDeleted={() => qc.invalidateQueries()} />
     </div>
   );
 }

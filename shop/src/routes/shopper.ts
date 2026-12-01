@@ -3,6 +3,8 @@
  * /api/v1/store next to the catalog. Changing requests need the X-Shop-CSRF header (a page on
  * another site cannot send it). Prices and stock are always recalculated on the server.
  */
+import { customerData, deleteCustomer } from '../lib/privacy.js';
+import { audit } from '../lib/audit.js';
 import { invoiceSchema } from '../lib/invoice.js';
 import crypto from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -366,6 +368,33 @@ shopperRouter.get('/account/me', requireCustomer, async (req: ShopperRequest, re
     req.customer!.id,
   );
   res.set('Cache-Control', 'no-store').json({ data: me });
+});
+
+/** GDPR: everything the shop holds about this account, as a file (lib/privacy.ts). */
+shopperRouter.get('/account/export', requireCustomer, async (req: ShopperRequest, res) => {
+  const db = getDb();
+  const data = await customerData(db, req.customer!.id, (await getSettings(db)).storeName);
+  if (!data) throw unauthorized();
+  await audit(db, null, 'CUSTOMER.EXPORT', 'customer', req.customer!.id, { by: 'customer' });
+  res
+    .set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': 'attachment; filename="ta-dedomena-mou.json"', 'Cache-Control': 'no-store' })
+    .send(JSON.stringify(data, null, 2));
+});
+
+/** GDPR: the account is deleted (the password confirms it); orders stay, detached, as the law requires. */
+shopperRouter.post('/account/delete', authLimit, requireCustomer, async (req: ShopperRequest, res) => {
+  const { password } = z.object({ password: z.string().min(1).max(200) }).strict().parse(req.body);
+  const db = getDb();
+  const done = await db.tx(async (t) => {
+    const hash = await t.value<string>('SELECT password_hash FROM customers WHERE id = ?', req.customer!.id);
+    if (!hash || !(await bcrypt.compare(password, hash))) throw badRequest('The current password is wrong', 'BAD_CREDENTIALS');
+    const r = (await deleteCustomer(t, req.customer!.id))!;
+    await audit(t, null, 'CUSTOMER.DELETED', 'customer', req.customer!.id, { by: 'customer', ordersKept: r.orders });
+    await sendEmail(t, r.email, 'account_deleted', {});
+    return r;
+  });
+  res.clearCookie(CUSTOMER_COOKIE, cookieOpts());
+  res.json({ data: { ordersKept: done.orders } });
 });
 
 async function useToken(t: Sql, token: string, purpose: 'verify' | 'reset') {

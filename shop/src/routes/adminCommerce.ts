@@ -7,6 +7,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { trackingLink, trackingTemplate } from '../lib/tracking.js';
 import { accountingWorkbook } from '../lib/accounting.js';
+import { customerData, deleteCustomer } from '../lib/privacy.js';
+import { getSettings } from '../lib/settings.js';
 import { getDb } from '../db/index.js';
 import { audit } from '../lib/audit.js';
 import { emailQueueStatus, resetQueuePause, sendEmail, sendTestEmail } from '../lib/email.js';
@@ -373,6 +375,31 @@ commerceRouter.get('/customers', requirePermission('customers.view'), async (req
       like, like, like, q.pageSize, (q.page - 1) * q.pageSize,
     ),
   });
+});
+
+/** GDPR: a customer's data, for staff to send them on request (lib/privacy.ts). */
+commerceRouter.get('/customers/:id/export', requirePermission('customers.view'), async (req: AuthedRequest, res) => {
+  const cid = id(req.params.id);
+  const db = getDb();
+  const data = await customerData(db, cid, (await getSettings(db)).storeName);
+  if (!data) throw notFound('Customer not found');
+  await audit(db, actorOf(req), 'CUSTOMER.EXPORT', 'customer', cid, { by: 'staff' });
+  res
+    .set({ 'Content-Type': 'application/json; charset=utf-8', 'Content-Disposition': `attachment; filename="customer-${cid}.json"`, 'Cache-Control': 'no-store' })
+    .send(JSON.stringify(data, null, 2));
+});
+
+/** GDPR: the customer asked for their account to be deleted (by e-mail, phone, in person). */
+commerceRouter.post('/customers/:id/delete', requirePermission('customers.manage'), async (req: AuthedRequest, res) => {
+  const cid = id(req.params.id);
+  const done = await getDb().tx(async (t) => {
+    const r = await deleteCustomer(t, cid);
+    if (!r) throw notFound('Customer not found');
+    await audit(t, actorOf(req), 'CUSTOMER.DELETED', 'customer', cid, { by: 'staff', ordersKept: r.orders });
+    await sendEmail(t, r.email, 'account_deleted', {});
+    return r;
+  });
+  res.json({ data: { ordersKept: done.orders } });
 });
 
 // ---- E-mail ---------------------------------------------------------------------------------

@@ -22,6 +22,8 @@ const P = {
   'orders.manage': ['SUPER_ADMIN', 'ADMIN', 'ORDER_MANAGER'],
   'refunds.manage': ['SUPER_ADMIN', 'ADMIN'],
   'customers.view': ['SUPER_ADMIN', 'ADMIN', 'ORDER_MANAGER', 'SUPPORT'],
+  /** Deleting a customer's account (GDPR erasure), on the customer's request. */
+  'customers.manage': ['SUPER_ADMIN', 'ADMIN'],
   'commerce.manage': ['SUPER_ADMIN', 'ADMIN'],
   'reports.financial': ['SUPER_ADMIN', 'ADMIN'],
   'import.run': ['SUPER_ADMIN', 'ADMIN', 'PRODUCT_MANAGER'],

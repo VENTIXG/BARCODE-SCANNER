@@ -21,6 +21,7 @@ export type Template =
   | 'order_refunded'
   | 'verify_email'
   | 'password_reset'
+  | 'account_deleted'
   | 'test';
 
 const SUBJECTS: Record<Template, (d: Record<string, string>) => string> = {
@@ -31,6 +32,7 @@ const SUBJECTS: Record<Template, (d: Record<string, string>) => string> = {
   order_refunded: (d) => `Επιστροφή χρημάτων για την παραγγελία ${d.number}`,
   verify_email: () => 'Επιβεβαίωση e-mail',
   password_reset: () => 'Αλλαγή κωδικού',
+  account_deleted: (d) => `Ο λογαριασμός σας στο ${d.store} διαγράφηκε`,
   test: (d) => `Δοκιμαστικό μήνυμα από ${d.store}`,
 };
 
@@ -44,6 +46,10 @@ const BODIES: Record<Template, (d: Record<string, string>) => string> = {
   order_refunded: (d) => `Επιστρέψαμε ${d.amount} € για την παραγγελία ${d.number}.`,
   verify_email: (d) => `Επιβεβαιώστε το e-mail σας: ${d.link}\nΟ σύνδεσμος ισχύει 48 ώρες.`,
   password_reset: (d) => `Για νέο κωδικό ανοίξτε: ${d.link}\nΟ σύνδεσμος ισχύει 1 ώρα. Αν δεν το ζητήσατε, αγνοήστε αυτό το μήνυμα.`,
+  account_deleted: (d) =>
+    `Ο λογαριασμός σας διαγράφηκε, μαζί με τις αποθηκευμένες διευθύνσεις.\n` +
+    `Οι παραγγελίες σας φυλάσσονται όσο ορίζει ο νόμος για τα λογιστικά βιβλία, χωρίς σύνδεση με λογαριασμό.\n` +
+    `Αν δεν το ζητήσατε εσείς, απαντήστε σε αυτό το μήνυμα.`,
   test: () => 'Αν διαβάζετε αυτό το μήνυμα, το κατάστημα στέλνει e-mail σωστά.',
 };
 

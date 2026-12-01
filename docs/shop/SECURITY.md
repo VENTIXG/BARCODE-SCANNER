@@ -107,6 +107,16 @@
 - The warehouse refuses to send over plain HTTP to another computer.
 - The warehouse database is never exposed; the shop has its own.
 
+**Personal data (GDPR, tested)**
+- A customer downloads everything held about the account. The file never holds a password or
+  token hash, an order's access token or an internal id.
+- Deleting the account needs the password. The account, its addresses, links and cart go;
+  orders stay, detached from it, for the tax records (art. 17(3)(b)).
+- Staff can download a customer's data (customer service) or delete the account
+  (administrators only), on the customer's request. Every export and deletion is recorded.
+- The orders file for the accountant is for administrators only, and every download is
+  recorded.
+
 **Customers and payments (tested)**
 - Customer sessions carry an audience that the admin refuses (and the reverse).
 - Customer lockout after 10 failures; one-time hashed tokens for verification and reset;

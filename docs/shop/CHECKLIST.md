@@ -67,6 +67,8 @@ Evidence: [TEST_REPORT.md](TEST_REPORT.md).
 ## Phase 6: E-commerce backend — PASS
 The external pieces are listed as BLOCKED below.
 - [x] Customers (accounts, addresses, verification and reset links).
+- [x] GDPR: customers download their data and delete their account; staff do both on request
+  (deletion: administrators only); orders are kept, detached, for the tax records: PASS.
 - [x] Guest and customer carts, merged at sign-in.
 - [x] Server-side pricing and VAT; discounts; shipping; COD fee.
 - [x] Atomic reservations (the last unit sold once); expiry; cancellations; returns;
