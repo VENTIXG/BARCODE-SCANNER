@@ -28,13 +28,17 @@ async function launch(extraEnv = {}) {
     args: ['--no-sandbox', APP],
     env: { ...process.env, XDG_CONFIG_HOME: home, APPDATA: home, IMS_NO_RELAUNCH: '1', ...extraEnv },
   });
+  // The process, taken once: after the app exits by itself Playwright may already have
+  // disposed of `app`, and app.process() then throws.
+  const proc = app.process();
   const win = await app.firstWindow();
   await win.waitForLoadState('domcontentloaded');
-  return { app, win };
+  return { app, win, proc };
 }
 
-async function quit(app) {
-  const closed = new Promise((r) => app.process().once('exit', r));
+async function quit(app, proc = app.process()) {
+  if (proc.exitCode !== null || proc.signalCode !== null) return;
+  const closed = new Promise((r) => proc.once('exit', r));
   await app.evaluate(({ app: a }) => a.quit()).catch(() => {});
   await Promise.race([closed, new Promise((r) => setTimeout(r, 15000))]);
 }
@@ -51,7 +55,7 @@ after(() => {
 
 describe('Windows app', () => {
   it('first start: the start screen checks a server address and saves it', async () => {
-    const { app, win } = await launch();
+    const { app, win, proc } = await launch();
     try {
       assert.match(await win.title(), /σύνδεση/);
       await win.fill('#url', 'http://127.0.0.1:1');
@@ -60,12 +64,12 @@ describe('Windows app', () => {
       await win.fill('#url', srv.base);
       await win.click('#test');
       await until(async () => (await win.textContent('#remote-msg')).includes('server Warehouse IMS'), 'server recognised', 15000);
-      const closed = new Promise((r) => app.process().once('exit', r));
+      const closed = new Promise((r) => proc.once('exit', r));
       await win.click('#connect');
       await closed; // restarts (without relaunch in tests)
       assert.deepEqual(JSON.parse(fs.readFileSync(configFile, 'utf8')), { mode: 'remote', serverUrl: srv.base });
     } finally {
-      if (app.process().exitCode === null) await quit(app);
+      await quit(app, proc);
     }
   });
 
