@@ -25,7 +25,8 @@ Evidence: [TEST_REPORT.md](TEST_REPORT.md).
   versions.
 - [x] Seven roles enforced on the server.
 - [x] Audit log.
-- [ ] Multi-factor authentication for administrators: NOT STARTED.
+- [x] Two-step sign-in (TOTP) for staff, optional or required for administrators, with
+  recovery codes and reset: PASS (1.6.1).
 - [ ] Images in S3-compatible storage, plus resized variants: NOT STARTED. Images are in
   PostgreSQL today.
 
@@ -106,6 +107,11 @@ The external pieces are listed as BLOCKED below.
 - [ ] **BLOCKED**: production deployment. Needs a server or VPS and a domain.
 - [ ] Rate limiting with a shared store (several shop instances): NOT STARTED. Fine for one
   instance.
+- [x] Security checks on every change (CI): dependency audit, CodeQL with a gate on high and
+  critical findings, OWASP ZAP scan of the shop in Docker: PASS (1.6.1).
+- [x] Route matrix: every admin route as every role, without a session, without the CSRF
+  header: PASS (1.6.1).
+- [ ] **BLOCKED**: external penetration test of the deployed shop. Needs the real deployment.
 
 ## Acceptance tests (specification §32)
 
@@ -136,6 +142,10 @@ The external pieces are listed as BLOCKED below.
 - Courier choice.
 
 ## Changelog
+- **2026-12-01, 1.6.1**:
+  - two-step sign-in for staff (and in the warehouse app);
+  - all known dependency vulnerabilities fixed; security checks in CI;
+  - 750+ new security tests; fixes from CodeQL and ZAP.
 - **2026-12-01, 1.6.0**:
   - the warehouse connection set up from the two screens;
   - real e-mail (SMTP) with a sending queue;

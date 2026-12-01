@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { apiLogin, createUser, launchBrowser, log, testServer } from './lib.mjs';
 import { base32Decode, hotp } from '../server/src/lib/totp.ts';
 
-const srv = testServer(Number(process.env.E2E_2FA_PORT ?? 4716));
+const srv = testServer(Number(process.env.E2E_2FA_PORT ?? 4718));
 const BASE = srv.base;
 const stepAt = () => Math.floor(Date.now() / 30_000);
 /** The code of the next time step: never the one used just before (each works once). */
