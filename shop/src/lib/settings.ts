@@ -14,6 +14,8 @@ export const settingsSchema = z.object({
   /** Public site: 'coming_soon' (only the admin works), 'open'. */
   storeMode: z.enum(['coming_soon', 'open']),
   storeName: z.string().trim().min(1).max(100),
+  /** The shop's public address, for links in e-mails and payment pages (SHOP_PUBLIC_URL wins). */
+  publicUrl: z.union([z.literal(''), z.url({ protocol: /^https?$/ }).max(200)]),
   /** Address shown to customers and used as the sender of e-mails. */
   storeEmail: z.string().trim().max(200),
   /** Prices from the warehouse include VAT (Greek retail practice). */
@@ -39,6 +41,7 @@ export const DEFAULT_SETTINGS: Settings = {
   snapshotMaxArchivePercent: 10,
   storeMode: 'coming_soon',
   storeName: 'E-shop',
+  publicUrl: '',
   storeEmail: '',
   pricesIncludeTax: true,
   paymentMethods: { card: false, bank_transfer: true, cod: true },

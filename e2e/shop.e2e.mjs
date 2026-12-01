@@ -12,11 +12,10 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { ROOT, apiLogin, launchBrowser, log, testServer, until } from './lib.mjs';
+import { ROOT, apiLogin, launchBrowser, log, testServer, uiLogin, until } from './lib.mjs';
 
 const SHOP_PORT = 4731;
 const SHOP = `http://127.0.0.1:${SHOP_PORT}`;
-const KEY = { id: 'wh-e2e', secret: crypto.randomBytes(24).toString('hex') };
 const shots = process.env.SHOTS;
 const shot = async (page, name) => shots && (await page.screenshot({ path: path.join(shots, `${name}.png`), fullPage: true }));
 
@@ -29,7 +28,6 @@ function shopServer() {
       SHOP_PORT: String(SHOP_PORT),
       SHOP_DATA_DIR: data,
       SHOP_JWT_SECRET: crypto.randomBytes(24).toString('hex'),
-      WAREHOUSE_KEYS: `${KEY.id}:${KEY.secret}`,
       SHOP_ADMIN_EMAIL: 'owner@example.com',
       SHOP_ADMIN_PASSWORD: 'Owner-Passw0rd',
       SHOP_DATABASE_URL: '',
@@ -44,9 +42,7 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const shop = shopServer();
   await until(async () => (await fetch(`${SHOP}/health`).catch(() => null))?.ok, 'shop health', 30000);
-  process.env.SHOP_SYNC_URL = SHOP;
-  process.env.SHOP_SYNC_KEY_ID = KEY.id;
-  process.env.SHOP_SYNC_SECRET = KEY.secret;
+  // The connection is made through the two screens below, not through the environment.
   process.env.SHOP_SYNC_INTERVAL = '2';
   const wh = testServer(4732);
   await wh.start();
@@ -69,6 +65,32 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await page.getByLabel('Κωδικός').fill('Owner-Passw0rd');
     await page.getByRole('button', { name: 'Σύνδεση' }).click();
     await page.getByRole('heading', { name: 'Πίνακας' }).waitFor();
+
+    // ---- Connecting: a key made in the shop's admin, entered in the warehouse's Settings ----
+    await page.getByRole('link', { name: 'Συγχρονισμός αποθήκης' }).click();
+    await page.getByLabel('Όνομα κλειδιού').fill('Κεντρική αποθήκη');
+    await page.getByRole('button', { name: 'Νέο κλειδί' }).click();
+    const dialog = page.getByRole('dialog');
+    const shopAddress = await dialog.getByLabel('Διεύθυνση e-shop').inputValue();
+    const keyId = await dialog.getByLabel('Κωδικός κλειδιού').inputValue();
+    const secret = await dialog.getByLabel('Μυστικό').inputValue();
+    assert.equal(shopAddress, SHOP);
+    await shot(page, '00-admin-key');
+    await dialog.getByRole('button', { name: 'Το αντέγραψα' }).click();
+    const whPage = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    await uiLogin(whPage, wh.base, 'admin', process.env.ADMIN_PASSWORD ?? 'admin123');
+    await whPage.goto(`${wh.base}/settings`);
+    await whPage.getByLabel('Διεύθυνση e-shop').fill(shopAddress);
+    await whPage.getByLabel('Κωδικός κλειδιού').fill(keyId);
+    await whPage.getByLabel('Μυστικό').fill(secret);
+    await whPage.getByRole('button', { name: 'Έλεγχος σύνδεσης' }).click();
+    await whPage.getByText(/Η σύνδεση λειτουργεί/).waitFor();
+    await whPage.getByRole('button', { name: 'Σύνδεση', exact: true }).click();
+    await whPage.getByText('Το e-shop συνδέθηκε. Τα προϊόντα στέλνονται.').waitFor();
+    await whPage.getByText('Συνδεδεμένο', { exact: true }).first().waitFor();
+    await shot(whPage, '00-warehouse-settings');
+    await whPage.close();
+
     await page.getByRole('link', { name: 'Προϊόντα' }).first().click();
     // Arrives from the warehouse within seconds.
     await until(async () => {

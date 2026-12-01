@@ -627,6 +627,38 @@ export const migrations: Migration[] = [
     CREATE INDEX ix_products_wh_parent ON products (wh_parent_external_id) WHERE wh_parent_external_id IS NOT NULL;
     `,
   },
+  {
+    version: 5,
+    name: 'keys_secrets_email_queue',
+    sql: /* sql */ `
+    -- Secrets entered in the admin, encrypted (lib/secrets.ts).
+    CREATE TABLE secrets (
+      name        TEXT PRIMARY KEY,
+      value_enc   TEXT NOT NULL,
+      updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+
+    -- Warehouse integration keys created in the admin (besides WAREHOUSE_KEYS in the environment).
+    CREATE TABLE integration_keys (
+      id            TEXT PRIMARY KEY,
+      name          TEXT NOT NULL,
+      secret_enc    TEXT NOT NULL,
+      created_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+      last_used_at  TIMESTAMPTZ,
+      revoked_at    TIMESTAMPTZ
+    );
+
+    -- E-mail is sent by a background queue: written in the same transaction as the order,
+    -- sent after it, retried when the mail server fails.
+    ALTER TABLE emails DROP CONSTRAINT IF EXISTS emails_status_check;
+    ALTER TABLE emails ADD CONSTRAINT emails_status_check CHECK (status IN ('captured','pending','sent','failed'));
+    ALTER TABLE emails ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE emails ADD COLUMN next_attempt_at TIMESTAMPTZ;
+    ALTER TABLE emails ADD COLUMN sent_at TIMESTAMPTZ;
+    CREATE INDEX ix_emails_pending ON emails (id) WHERE status = 'pending';
+    `,
+  },
 ];
 
 export const latestSchemaVersion = Math.max(...migrations.map((m) => m.version));

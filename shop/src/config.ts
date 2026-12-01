@@ -1,4 +1,6 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 
 /**
  * Configuration from the environment. Secrets (database password, JWT secret, warehouse keys)
@@ -23,7 +25,20 @@ export function parseKeys(raw: string | undefined): Map<string, string> {
 function jwtSecret() {
   if (env.SHOP_JWT_SECRET && env.SHOP_JWT_SECRET.length >= 32) return env.SHOP_JWT_SECRET;
   if (isProduction) throw new Error('SHOP_JWT_SECRET (at least 32 characters) is required in production');
-  return crypto.randomBytes(48).toString('hex'); // development: sessions end at restart
+  // Development: generated once and kept in the data folder, so sessions and the secrets
+  // stored in the admin survive a restart.
+  if (env.SHOP_DATA_DIR) {
+    const file = path.join(env.SHOP_DATA_DIR, '.jwt-secret');
+    try {
+      return fs.readFileSync(file, 'utf8').trim();
+    } catch {
+      fs.mkdirSync(env.SHOP_DATA_DIR, { recursive: true });
+      const secret = crypto.randomBytes(48).toString('hex');
+      fs.writeFileSync(file, secret, { mode: 0o600 });
+      return secret;
+    }
+  }
+  return crypto.randomBytes(48).toString('hex');
 }
 
 export const config = {

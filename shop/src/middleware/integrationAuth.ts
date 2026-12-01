@@ -13,6 +13,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { config } from '../config.js';
 import { getDb } from '../db/index.js';
 import { HttpError, unauthorized } from '../lib/errors.js';
+import { decrypt } from '../lib/secrets.js';
 
 export interface SignedRequest extends Request {
   rawBody?: Buffer;
@@ -23,13 +24,26 @@ export function sign(secret: string, timestamp: string, requestId: string, body:
   return `v1=${crypto.createHmac('sha256', secret).update(`${timestamp}.${requestId}.`).update(body).digest('hex')}`;
 }
 
+/** A key from the environment (WAREHOUSE_KEYS) or one created in the admin and not revoked. */
+async function secretFor(keyId: string): Promise<string | null> {
+  const fromEnv = config.warehouseKeys.get(keyId);
+  if (fromEnv) return fromEnv;
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(keyId)) return null;
+  const row = await getDb().get<{ secret_enc: string }>('SELECT secret_enc FROM integration_keys WHERE id = ? AND revoked_at IS NULL', keyId);
+  if (!row) return null;
+  const secret = decrypt(row.secret_enc);
+  if (secret)
+    await getDb().run("UPDATE integration_keys SET last_used_at = now() WHERE id = ? AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", keyId);
+  return secret;
+}
+
 export async function requireSignature(req: SignedRequest, _res: Response, next: NextFunction) {
   try {
     const keyId = req.get('x-warehouse-key-id') ?? '';
     const timestamp = req.get('x-warehouse-timestamp') ?? '';
     const requestId = req.get('x-warehouse-request-id') ?? '';
     const signature = req.get('x-warehouse-signature') ?? '';
-    const secret = config.warehouseKeys.get(keyId);
+    const secret = await secretFor(keyId);
     if (!secret) throw unauthorized('Unknown integration key', 'BAD_KEY');
     if (!/^\d{9,11}$/.test(timestamp) || Math.abs(Date.now() / 1000 - Number(timestamp)) > config.signatureToleranceSeconds)
       throw unauthorized('Timestamp missing or outside the allowed window (check the clock)', 'BAD_TIMESTAMP');

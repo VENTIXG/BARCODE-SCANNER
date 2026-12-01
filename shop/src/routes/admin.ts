@@ -3,6 +3,7 @@
  * Products: only shop-owned fields can be edited here. Codes, warehouse name, prices from the
  * warehouse and physical stock come from the warehouse and are changed there.
  */
+import crypto from 'node:crypto';
 import { Router, raw } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -15,6 +16,8 @@ import { can, ROLES } from '../lib/permissions.js';
 import { getSettings, saveSettings, settingsSchema } from '../lib/settings.js';
 import { slugify, uniqueSlug } from '../lib/slug.js';
 import { resolveHeldSnapshot } from '../lib/sync.js';
+import { encrypt } from '../lib/secrets.js';
+import { publicBase } from '../lib/publicUrl.js';
 import { sniffImage } from '../lib/images.js';
 import { actorOf, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { passwordSchema } from './auth.js';
@@ -446,7 +449,43 @@ adminRouter.get('/integration', requirePermission('integration.view'), async (_r
   );
   // Key ids only, never the secrets.
   const { config } = await import('../config.js');
-  res.json({ data: { ...status, held, keys: [...config.warehouseKeys.keys()] } });
+  const own = await db.column<string>('SELECT id FROM integration_keys WHERE revoked_at IS NULL ORDER BY created_at');
+  res.json({ data: { ...status, held, keys: [...config.warehouseKeys.keys(), ...own] } });
+});
+
+// ---- Warehouse integration keys ------------------------------------------------------------
+
+adminRouter.get('/integration/keys', requirePermission('integration.view'), async (_req, res) => {
+  const { config } = await import('../config.js');
+  const own = await getDb().all(
+    `SELECT k.id, k.name, k.created_at, k.last_used_at, k.revoked_at, u.email::text AS created_by
+       FROM integration_keys k LEFT JOIN users u ON u.id = k.created_by ORDER BY k.created_at DESC`,
+  );
+  const fromEnv = [...config.warehouseKeys.keys()].map((id) => ({ id, name: 'WAREHOUSE_KEYS (server environment)', source: 'environment' }));
+  res.json({ data: [...fromEnv, ...own.map((k) => ({ ...k, source: 'admin' }))] });
+});
+
+/** A new key: the secret is shown in this answer only, and stored encrypted. */
+adminRouter.post('/integration/keys', requirePermission('integration.manage'), async (req: AuthedRequest, res) => {
+  const { name } = z.object({ name: z.string().trim().min(1).max(100) }).strict().parse(req.body);
+  const keyId = `wh-${crypto.randomBytes(5).toString('hex')}`;
+  const secret = crypto.randomBytes(32).toString('base64url');
+  const db = getDb();
+  await db.tx(async (t) => {
+    await t.run('INSERT INTO integration_keys (id, name, secret_enc, created_by) VALUES (?, ?, ?, ?)', keyId, name, encrypt(secret), req.staff!.id);
+    await audit(t, actorOf(req), 'INTEGRATION.KEY_CREATE', 'integration_key', keyId, { name });
+  });
+  res.status(201).json({ data: { keyId, secret, shopUrl: await publicBase(db, req) } });
+});
+
+adminRouter.post('/integration/keys/:keyId/revoke', requirePermission('integration.manage'), async (req: AuthedRequest, res) => {
+  const keyId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/).parse(req.params.keyId);
+  await getDb().tx(async (t) => {
+    const r = await t.run('UPDATE integration_keys SET revoked_at = now() WHERE id = ? AND revoked_at IS NULL', keyId);
+    if (!r.changes) throw notFound('Key not found or already revoked');
+    await audit(t, actorOf(req), 'INTEGRATION.KEY_REVOKE', 'integration_key', keyId);
+  });
+  res.json({ data: { ok: true } });
 });
 
 adminRouter.get('/integration/events', requirePermission('integration.view'), async (req, res) => {

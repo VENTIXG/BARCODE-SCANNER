@@ -151,12 +151,38 @@ export async function postEvents(events: ShopEvent[]): Promise<ShopResult[]> {
   return parsed.results;
 }
 
-export async function shopRequest(method: 'GET' | 'POST', path: string, payload?: unknown): Promise<unknown> {
-  const { url, keyId, secret, allowHttp } = config.shopSync;
-  const target = new URL(path, `${url}/`);
-  const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
-  if (target.protocol !== 'https:' && !(target.protocol === 'http:' && (local || allowHttp)))
-    throw new Error('SHOP_SYNC_URL must use https:// (plain http only to this computer, or with SHOP_SYNC_ALLOW_HTTP=true)');
+export interface ShopConnection {
+  url: string;
+  keyId: string;
+  secret: string;
+}
+
+/** The shop's address as typed, checked: https, or plain http only to this computer (or when allowed). */
+export function checkShopUrl(url: string): string {
+  let u: URL;
+  try {
+    u = new URL(url.trim());
+  } catch {
+    throw new ShopConnectionError('BAD_URL', 'The shop address is not valid (e.g. https://shop.example.com)');
+  }
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+  if (u.protocol !== 'https:' && !(u.protocol === 'http:' && (local || config.shopSync.allowHttp)))
+    throw new ShopConnectionError('NOT_HTTPS', 'The shop address must start with https:// (plain http only to this computer)');
+  return `${u.protocol}//${u.host}${u.pathname.replace(/\/+$/, '')}`;
+}
+
+export class ShopConnectionError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export async function shopRequest(method: 'GET' | 'POST', path: string, payload?: unknown, connection: ShopConnection = config.shopSync): Promise<unknown> {
+  const { url, keyId, secret } = connection;
+  const target = new URL(path, `${checkShopUrl(url)}/`);
   const body = payload === undefined ? '' : JSON.stringify(payload);
   const timestamp = String(Math.floor(Date.now() / 1000));
   const requestId = crypto.randomUUID();
@@ -173,9 +199,79 @@ export async function shopRequest(method: 'GET' | 'POST', path: string, payload?
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const text = await res.text();
-  if (res.status !== 200) throw new Error(`Shop answered ${res.status}: ${text.slice(0, 300)}`);
+  if (res.status !== 200) {
+    let code = '';
+    try {
+      code = (JSON.parse(text) as { error?: { code?: string } }).error?.code ?? '';
+    } catch {
+      /* not JSON */
+    }
+    throw new ShopConnectionError(code || `HTTP_${res.status}`, `Shop answered ${res.status}: ${text.slice(0, 300)}`);
+  }
   return JSON.parse(text) as unknown;
 }
+
+// ---- The connection, set in Settings (or by the server's environment) ---------------------------
+
+/** SHOP_SYNC_URL, SHOP_SYNC_KEY_ID and SHOP_SYNC_SECRET all set: the server's environment decides. */
+export const connectionFromEnvironment = () =>
+  Boolean(process.env.SHOP_SYNC_URL?.trim() && process.env.SHOP_SYNC_KEY_ID?.trim() && process.env.SHOP_SYNC_SECRET?.trim());
+
+/** At start: the connection saved in Settings, unless the environment sets one. */
+export async function loadStoredConnection() {
+  if (connectionFromEnvironment()) return;
+  Object.assign(config.shopSync, {
+    url: (await state('config_url')) ?? '',
+    keyId: (await state('config_key_id')) ?? '',
+    secret: (await state('config_secret')) ?? '',
+  });
+}
+
+/**
+ * Save the connection typed in Settings (null: disconnect) and use it at once. The secret may
+ * be left out to keep the saved one. Stored in shop_sync_state, which backups do not contain.
+ */
+export async function saveConnection(c: { url: string; keyId: string; secret?: string | null } | null) {
+  if (connectionFromEnvironment()) throw new ShopConnectionError('SET_BY_ENVIRONMENT', 'The connection is set by the server environment (SHOP_SYNC_*)');
+  let next: ShopConnection = { url: '', keyId: '', secret: '' };
+  if (c) {
+    const secret = c.secret || (await state('config_secret')) || '';
+    if (!secret) throw new ShopConnectionError('NO_SECRET', 'Enter the secret of the key');
+    next = { url: checkShopUrl(c.url), keyId: c.keyId.trim(), secret };
+  }
+  await setState('config_url', next.url || null);
+  await setState('config_key_id', next.keyId || null);
+  await setState('config_secret', next.secret || null);
+  stopShopSync();
+  Object.assign(config.shopSync, next);
+  if (c) startShopSync();
+}
+
+/** One signed request to the shop's status page, with the given (or saved) connection. */
+export async function testConnection(c: { url: string; keyId: string; secret?: string | null }) {
+  const secret = c.secret || (connectionFromEnvironment() ? config.shopSync.secret : await state('config_secret')) || '';
+  if (!secret) throw new ShopConnectionError('NO_SECRET', 'Enter the secret of the key');
+  try {
+    return (await shopRequest('GET', `${SHOP_API}/status`, undefined, { url: c.url, keyId: c.keyId.trim(), secret })) as {
+      ok: boolean;
+      products: number;
+      lastEventAt: string | null;
+    };
+  } catch (e) {
+    if (e instanceof ShopConnectionError && FRIENDLY[e.code]) throw new ShopConnectionError(e.code, FRIENDLY[e.code]);
+    if (e instanceof ShopConnectionError && !e.code.startsWith('HTTP_')) throw e;
+    if (e instanceof ShopConnectionError) throw new ShopConnectionError(e.code, 'There is no e-shop at this address, or it is not working');
+    throw new ShopConnectionError('UNREACHABLE', 'The e-shop does not answer at this address');
+  }
+}
+
+const FRIENDLY: Record<string, string> = {
+  BAD_KEY: 'The e-shop does not know this key id (or it was revoked)',
+  BAD_SIGNATURE: 'The secret does not match the key',
+  BAD_TIMESTAMP: "This computer's clock differs from the e-shop's by more than 5 minutes: correct the date and time",
+  REPLAY: 'The e-shop refused a repeated request: try again',
+  HTTP_404: 'There is no e-shop at this address',
+};
 
 let running: Promise<SyncRound> | null = null;
 
@@ -415,6 +511,9 @@ export async function shopSyncStatus() {
   }
   return {
     configured: shopSyncConfigured(),
+    source: !shopSyncConfigured() ? null : connectionFromEnvironment() ? 'environment' : 'settings',
+    url: config.shopSync.url || null,
+    keyId: config.shopSync.keyId || null,
     shop: host,
     running: timer !== null,
     pending: counts?.pending ?? 0,

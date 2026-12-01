@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { api, qs } from '../../lib/api';
 import { when } from '../../lib/format';
-import { Badge, Button, Card, Select, Table, Td, Th } from '../../lib/ui';
+import { Badge, Button, Card, Field, Input, Modal, Select, Table, Td, Th } from '../../lib/ui';
 import { PageTitle } from '../App';
 import { useCan } from '../session';
 
@@ -11,6 +11,89 @@ interface Status { last_event_at: string | null; events_24h: number; rejected_24
 interface Ev { id: number; event_id: string; type: string; external_id: string | null; version: string | null; status: string; message: string | null; received_at: string }
 
 const TONE: Record<string, 'ok' | 'neutral' | 'warn' | 'bad'> = { applied: 'ok', stale: 'neutral', held: 'warn', rejected: 'bad' };
+
+interface Key { id: string; name: string; source: 'admin' | 'environment'; created_at?: string; last_used_at?: string | null; revoked_at?: string | null; created_by?: string | null }
+
+function CopyField({ label, value }: { label: string; value: string }) {
+  return (
+    <Field label={label}>
+      <div className="flex gap-2">
+        <Input readOnly value={value} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
+        <Button
+          onClick={() =>
+            navigator.clipboard.writeText(value).then(
+              () => toast.success('Αντιγράφηκε'),
+              () => toast.error('Επιλέξτε το κείμενο και αντιγράψτε το με Ctrl+C'),
+            )
+          }
+        >
+          Αντιγραφή
+        </Button>
+      </div>
+    </Field>
+  );
+}
+
+function Keys() {
+  const can = useCan();
+  const qc = useQueryClient();
+  const keys = useQuery({ queryKey: ['integration-keys'], queryFn: () => api.get<Key[]>('/api/admin/integration/keys') });
+  const [name, setName] = useState('');
+  const [created, setCreated] = useState<{ keyId: string; secret: string; shopUrl: string } | null>(null);
+  const create = useMutation({
+    mutationFn: () => api.post<{ keyId: string; secret: string; shopUrl: string }>('/api/admin/integration/keys', { name: name.trim() || 'Αποθήκη' }),
+    onSuccess: (r) => { setCreated(r); setName(''); qc.invalidateQueries({ queryKey: ['integration-keys'] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const revoke = useMutation({
+    mutationFn: (id: string) => api.post(`/api/admin/integration/keys/${id}/revoke`),
+    onSuccess: () => { toast.success('Το κλειδί ανακλήθηκε'); qc.invalidateQueries({ queryKey: ['integration-keys'] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
+  const active = keys.data?.filter((k) => !k.revoked_at) ?? [];
+  return (
+    <Card title="Σύνδεση με την αποθήκη" className="mb-6">
+      <p className="mb-4 text-sm text-fg-2">
+        Η αποθήκη στέλνει προϊόντα, απόθεμα και τιμές με ένα κλειδί. Φτιάξτε ένα εδώ και επικολλήστε το στην εφαρμογή αποθήκης, στο <strong>Ρυθμίσεις → E-shop</strong>.
+      </p>
+      {can('integration.manage') && (
+        <form className="mb-4 flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+          <Input className="max-w-xs" placeholder="Όνομα, π.χ. Αποθήκη κεντρική" value={name} onChange={(e) => setName(e.target.value)} aria-label="Όνομα κλειδιού" />
+          <Button type="submit" variant="primary" loading={create.isPending}>Νέο κλειδί</Button>
+        </form>
+      )}
+      {!active.length ? (
+        <p className="text-sm text-warn">Κανένα ενεργό κλειδί: η αποθήκη δεν μπορεί να στείλει αλλαγές.</p>
+      ) : (
+        <Table head={<tr><Th>Κλειδί</Th><Th>Όνομα</Th><Th>Τελευταία χρήση</Th><Th /></tr>}>
+          {active.map((k) => (
+            <tr key={k.id}>
+              <Td className="font-mono text-xs">{k.id}</Td>
+              <Td>{k.name}{k.created_by && <div className="text-xs text-muted">{k.created_by} · {when(k.created_at)}</div>}</Td>
+              <Td className="text-fg-2">{k.source === 'environment' ? '—' : when(k.last_used_at)}</Td>
+              <Td className="text-right">
+                {k.source === 'admin' && can('integration.manage') && (
+                  <Button size="sm" variant="ghost" onClick={() => revoke.mutate(k.id)}>Ανάκληση</Button>
+                )}
+              </Td>
+            </tr>
+          ))}
+        </Table>
+      )}
+      <Modal open={!!created} title="Νέο κλειδί σύνδεσης" onClose={() => setCreated(null)} footer={<Button variant="primary" onClick={() => setCreated(null)}>Το αντέγραψα</Button>}>
+        {created && (
+          <div className="space-y-4">
+            <p className="text-sm text-fg-2">Στην εφαρμογή αποθήκης: <strong>Ρυθμίσεις → E-shop</strong>, συμπληρώστε τα τρία πεδία και πατήστε «Έλεγχος σύνδεσης».</p>
+            <CopyField label="Διεύθυνση e-shop" value={created.shopUrl} />
+            <CopyField label="Κωδικός κλειδιού" value={created.keyId} />
+            <CopyField label="Μυστικό" value={created.secret} />
+            <p className="text-sm text-warn">Το μυστικό εμφανίζεται μόνο τώρα. Αν χαθεί, φτιάξτε νέο κλειδί και ανακαλέστε αυτό.</p>
+          </div>
+        )}
+      </Modal>
+    </Card>
+  );
+}
 
 export function Integration() {
   const can = useCan();
@@ -28,6 +111,7 @@ export function Integration() {
   return (
     <>
       <PageTitle title="Συγχρονισμός αποθήκης" subtitle="Η αποθήκη στέλνει κάθε αλλαγή προϊόντος, αποθέματος και τιμής σε περίπου ένα δευτερόλεπτο." />
+      <Keys />
       <div className="mb-6 grid gap-3 sm:grid-cols-4">
         <Card><div className="text-xs text-muted">Τελευταίο μήνυμα</div><div className="mt-1 font-semibold">{when(d?.last_event_at)}</div>{stale && <Badge tone="warn">Καμία επαφή πάνω από 30′</Badge>}</Card>
         <Card><div className="text-xs text-muted">Μηνύματα 24 ωρών</div><div className="mt-1 text-xl font-semibold tabular">{d?.events_24h ?? '—'}</div></Card>
@@ -67,7 +151,6 @@ export function Integration() {
           ))}
         </Table>
       </Card>
-      <p className="mt-4 text-xs text-muted">Κλειδιά σύνδεσης σε χρήση: {d?.keys.join(', ') || 'κανένα (ορίστε WAREHOUSE_KEYS)'}</p>
     </>
   );
 }

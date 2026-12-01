@@ -12,6 +12,7 @@ interface Settings {
   snapshotMaxArchivePercent: number;
   storeMode: 'coming_soon' | 'open';
   storeName: string;
+  publicUrl: string;
   storeEmail: string;
   pricesIncludeTax: boolean;
   paymentMethods: { card: boolean; bank_transfer: boolean; cod: boolean };
@@ -51,6 +52,9 @@ export function SettingsPage() {
           <div className="space-y-4">
             <Field label="Όνομα καταστήματος"><Input value={f.storeName} onChange={(e) => set('storeName', e.target.value)} /></Field>
             <Field label="E-mail καταστήματος"><Input type="email" value={f.storeEmail} onChange={(e) => set('storeEmail', e.target.value)} /></Field>
+            <Field label="Δημόσια διεύθυνση καταστήματος" hint="π.χ. https://shop.example.gr · για τους συνδέσμους στα e-mail και στις πληρωμές">
+              <Input type="url" placeholder="https://" value={f.publicUrl} onChange={(e) => set('publicUrl', e.target.value.trim())} />
+            </Field>
             <Field label="Δημόσια σελίδα" hint="«Σύντομα κοντά σας»: οι πελάτες δεν βλέπουν προϊόντα, εσείς δουλεύετε κανονικά.">
               <Select value={f.storeMode} onChange={(e) => set('storeMode', e.target.value as Settings['storeMode'])}><option value="coming_soon">Σύντομα κοντά σας (κλειστό)</option><option value="open">Ανοιχτό</option></Select>
             </Field>

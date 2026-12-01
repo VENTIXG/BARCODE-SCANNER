@@ -7,7 +7,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express, { type Express, type Request } from 'express';
+import express, { type Express } from 'express';
+import { publicBase } from './lib/publicUrl.js';
 import { getDb } from './db/index.js';
 import { getPublic } from './lib/catalog.js';
 import { getSettings } from './lib/settings.js';
@@ -19,10 +20,6 @@ const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '
 /** JSON inside <script>: nothing can close the tag. */
 const jsonLd = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
 
-export function baseUrl(req: Request) {
-  const fixed = (process.env.SHOP_PUBLIC_URL ?? '').replace(/\/+$/, '');
-  return fixed || `${req.protocol}://${req.get('host')}`;
-}
 
 /** Pages nobody should find through a search engine. */
 const PRIVATE = /^\/(admin|cart|checkout|account|order)(\/|$)/;
@@ -35,13 +32,13 @@ export function mountWeb(app: Express) {
     const s = await getSettings(getDb());
     res.type('text/plain').set('Cache-Control', 'public, max-age=3600');
     if (s.storeMode !== 'open') return res.send('User-agent: *\nDisallow: /\n');
-    res.send(['User-agent: *', 'Disallow: /admin', 'Disallow: /cart', 'Disallow: /checkout', 'Disallow: /account', 'Disallow: /order', 'Disallow: /api/', `Sitemap: ${baseUrl(req)}/sitemap.xml`, ''].join('\n'));
+    res.send(['User-agent: *', 'Disallow: /admin', 'Disallow: /cart', 'Disallow: /checkout', 'Disallow: /account', 'Disallow: /order', 'Disallow: /api/', `Sitemap: ${await publicBase(getDb(), req)}/sitemap.xml`, ''].join('\n'));
   });
 
   app.get('/sitemap.xml', async (req, res) => {
     const db = getDb();
     const s = await getSettings(db);
-    const base = baseUrl(req);
+    const base = await publicBase(db, req);
     const urls: { loc: string; lastmod?: string }[] = [{ loc: `${base}/` }];
     if (s.storeMode === 'open') {
       const products = await db.all<{ slug: string; updated_at: string }>(
@@ -72,7 +69,7 @@ export function mountWeb(app: Express) {
     try {
       const db = getDb();
       const s = await getSettings(db);
-      const base = baseUrl(req);
+      const base = await publicBase(db, req);
       let title = s.storeName;
       let description = '';
       let extra = '';

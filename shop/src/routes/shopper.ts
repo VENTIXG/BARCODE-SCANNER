@@ -19,6 +19,7 @@ import { addPayment, cancelOrder, hashToken, placeOrder } from '../lib/orders.js
 import { cardAvailable, createCardCheckout } from '../lib/payments.js';
 import { presentQuote, quote } from '../lib/pricing.js';
 import { getSettings } from '../lib/settings.js';
+import { publicBase } from '../lib/publicUrl.js';
 import { passwordSchema } from './auth.js';
 
 export const shopperRouter = Router();
@@ -210,6 +211,7 @@ shopperRouter.post(
           email: body.email,
           expiresAt: new Date(expires!),
           accessToken: placed.accessToken,
+          base: await publicBase(db, req),
         });
         await addPayment(db, placed.orderId, 'stripe', placed.quote.grandTotal, 'pending', s.ref, s.url);
         payment = { method: 'card', checkoutUrl: s.url };

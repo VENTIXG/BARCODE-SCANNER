@@ -16,11 +16,10 @@ export const stripeConfig = () => ({
   secretKey: process.env.STRIPE_SECRET_KEY ?? '',
   webhookSecret: process.env.STRIPE_WEBHOOK_SECRET ?? '',
   apiBase: (process.env.STRIPE_API_BASE ?? 'https://api.stripe.com').replace(/\/+$/, ''),
-  publicUrl: (process.env.SHOP_PUBLIC_URL ?? '').replace(/\/+$/, ''),
 });
 export const cardAvailable = () => {
   const c = stripeConfig();
-  return Boolean(c.secretKey && c.webhookSecret && c.publicUrl);
+  return Boolean(c.secretKey && c.webhookSecret);
 };
 
 function form(obj: Record<string, string | number>) {
@@ -43,9 +42,8 @@ async function stripe(path: string, body: Record<string, string | number>, idemp
 }
 
 /** A hosted payment page for the whole order amount. */
-export async function createCardCheckout(order: { id: number; number: string; grandTotalCents: number; email: string; expiresAt: Date; accessToken: string }) {
-  const c = stripeConfig();
-  const back = `${c.publicUrl}/order/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`;
+export async function createCardCheckout(order: { id: number; number: string; grandTotalCents: number; email: string; expiresAt: Date; accessToken: string; base: string }) {
+  const back = `${order.base}/order/${encodeURIComponent(order.number)}?token=${encodeURIComponent(order.accessToken)}`;
   const session = await stripe(
     '/v1/checkout/sessions',
     {
