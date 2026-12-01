@@ -5,7 +5,8 @@
 #   - makes backups (admin and command line), changes something, restores from the command line
 #     (old sessions end, the change is undone, the data before the restore is kept);
 #   - recreates the containers: the data and the backups are still there;
-#   - puts HTTPS (Caddy) in front and checks the shop through it.
+#   - puts HTTPS (Caddy) in front and checks the shop through it;
+#   - with ZAP=1, scans the running shop with OWASP ZAP (passive baseline): any failure fails.
 # Cleans up after itself.
 #
 # Usage, from the repository root (needs Docker with Compose 2.24+):
@@ -124,5 +125,18 @@ cookie=$(curl -ksS -o /dev/null -D - -H 'content-type: application/json' \
   -d '{"email":"owner@example.com","password":"Owner-Passw0rd-1"}' https://localhost/api/admin/auth/login | grep -i '^set-cookie' || true)
 echo "$cookie" | grep -qi 'secure' || fail "the session cookie is not Secure over HTTPS"
 echo "$cookie" | grep -qi 'httponly' || fail "the session cookie is readable by scripts"
+
+# A dated stable release of ZAP, pinned by digest (update both together, to a release some weeks old).
+ZAP_IMAGE=${ZAP_IMAGE:-ghcr.io/zaproxy/zaproxy:20261103-stable@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af}
+if [ "${ZAP:-0}" = 1 ]; then
+  step "OWASP ZAP baseline scan of the running shop"
+  mkdir -p "$WORK/zap" && chmod 777 "$WORK/zap"
+  docker run --rm --network host -v "$WORK/zap:/zap/wrk:rw" "$ZAP_IMAGE" \
+    zap-baseline.py -t "$BASE/" -j -m 2 -I -r zap.html > "$WORK/zap.log" 2>&1 || true
+  grep -E '^(WARN-NEW|FAIL-NEW)' "$WORK/zap.log" || true
+  summary=$(grep -E '^FAIL-NEW: [0-9]+' "$WORK/zap.log" || true)
+  [ -n "$summary" ] || fail "ZAP did not finish: $(tail -5 "$WORK/zap.log")"
+  echo "$summary" | grep -q '^FAIL-NEW: 0[[:space:]]' || fail "ZAP found problems: $summary"
+fi
 
 echo "OK: the e-shop works in Docker (PostgreSQL, backups, restore, HTTPS)"

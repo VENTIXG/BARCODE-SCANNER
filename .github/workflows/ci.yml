@@ -105,5 +105,7 @@ jobs:
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: E-shop in Docker (build, PostgreSQL, backups and restore, recreate, HTTPS with Caddy)
+      - name: E-shop in Docker (build, PostgreSQL, backups and restore, recreate, HTTPS with Caddy, OWASP ZAP scan)
+        env:
+          ZAP: '1'
         run: deploy/test/shop-docker.sh
