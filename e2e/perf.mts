@@ -162,5 +162,5 @@ try {
 } finally {
   srv.cleanup();
   fs.rmSync(dir, { recursive: true, force: true });
-  fs.writeFileSync(process.env.PERF_REPORT ?? path.join(os.tmpdir(), 'ims-perf.txt'), results.join('\n') + '\n');
+  fs.writeFileSync(process.env.PERF_REPORT ?? path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ims-perf-')), 'report.txt'), results.join('\n') + '\n');
 }

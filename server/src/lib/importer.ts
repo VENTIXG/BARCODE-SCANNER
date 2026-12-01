@@ -167,7 +167,7 @@ function cleanRow(raw: RawRow, errors: string[], warnings: string[], style: Numb
   else if (sku && sku.length > 64) errors.push('SKU is too long (max 64)');
   if (barcode && CONTROL.test(barcode)) errors.push('Barcode contains a tab or line break');
   if (barcode && barcode.length > 64) errors.push('Barcode is too long (max 64)');
-  if (barcode && /^\d+\.?\d*e\+\d+$/i.test(barcode)) errors.push('Barcode looks like scientific notation — format the column as Text in Excel');
+  if (barcode && barcode.length <= 64 && /^\d+(?:\.\d+)?e\+\d+$/i.test(barcode)) errors.push('Barcode looks like scientific notation — format the column as Text in Excel');
   // A number cell has no leading zeros any more (0123 became 123).
   if (typeof raw.barcode === 'number') warnings.push('Barcode was a number cell in Excel: leading zeros may have been lost (format the column as Text)');
   if (typeof raw.sku === 'number') warnings.push('SKU was a number cell in Excel: leading zeros may have been lost (format the column as Text)');

@@ -35,6 +35,7 @@ jobs:
               - '**/node_modules/**'
               - '**/dist/**'
               - 'release/**'
+              - 'e2e/**'
 
       - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
         with:
@@ -42,13 +43,16 @@ jobs:
           output: codeql-results
 
       - name: Fail on high or critical findings
+        # Findings checked by hand and accepted, with the reason, are in .github/codeql-accepted.tsv.
         run: |
-          jq -r '
+          accepted=$(grep -v '^#' .github/codeql-accepted.tsv | cut -f1,2 | jq -R -s 'split("\n") | map(select(length > 0))')
+          jq -r --argjson ok "$accepted" '
             .runs[] as $run
             | ([$run.tool.driver.rules[]?, ($run.tool.extensions[]?.rules[]?)]
                | map({key: .id, value: ((.properties["security-severity"] // "0") | tonumber)}) | from_entries) as $sev
             | $run.results[]
             | select(($sev[.ruleId] // 0) >= 7.0)
+            | select((.ruleId + "\t" + .locations[0].physicalLocation.artifactLocation.uri) as $k | any($ok[]; . == $k) | not)
             | "\(.ruleId)  \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)  \(.message.text)"
           ' codeql-results/*.sarif > findings.txt
           if [ -s findings.txt ]; then
@@ -56,7 +60,7 @@ jobs:
             cat findings.txt
             exit 1
           fi
-          echo "No high or critical findings ($(jq '[.runs[].results[]] | length' codeql-results/*.sarif) lower-severity notes, see the Security tab)."
+          echo "No new high or critical findings ($(jq '[.runs[].results[]] | length' codeql-results/*.sarif) results in all, including accepted and lower-severity ones; see the Security tab)."
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()

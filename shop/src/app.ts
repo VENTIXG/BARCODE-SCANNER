@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { getDb } from './db/index.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
@@ -20,7 +21,40 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
-  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  // A ceiling per address for every request (sign-in, checkout and the warehouse API have lower ones).
+  app.use(
+    rateLimit({
+      windowMs: 60_000,
+      limit: config.requestsPerMinute,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      skip: (req) => req.path === '/health',
+      message: { error: { message: 'Too many requests: try again in a minute', code: 'RATE_LIMITED' } },
+    }),
+  );
+  // Everything the pages use is served from the shop itself (fonts included): no other origin.
+  app.use(
+    helmet({
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      contentSecurityPolicy: {
+        useDefaults: false,
+        directives: {
+          defaultSrc: ["'self'"],
+          baseUri: ["'self'"],
+          scriptSrc: ["'self'"],
+          scriptSrcAttr: ["'none'"],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:', 'blob:'],
+          fontSrc: ["'self'", 'data:'],
+          connectSrc: ["'self'"],
+          formAction: ["'self'"],
+          frameAncestors: ["'self'"],
+          objectSrc: ["'none'"],
+          upgradeInsecureRequests: config.isProduction ? [] : null,
+        },
+      },
+    }),
+  );
   // A request id on every answer and log line, so a warehouse event can be traced end to end.
   app.use((req, res, next) => {
     const given = req.get('x-request-id') ?? req.get('x-warehouse-request-id');

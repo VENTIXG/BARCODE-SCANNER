@@ -18,10 +18,15 @@ fs.mkdirSync(path.join(dataDir, 'uploads'), { recursive: true });
 function resolveJwtSecret(): string {
   if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
   const file = path.join(dataDir, '.jwt-secret');
-  if (fs.existsSync(file)) return fs.readFileSync(file, 'utf8').trim();
   const secret = crypto.randomBytes(48).toString('hex');
-  fs.writeFileSync(file, secret, { mode: 0o600 });
-  return secret;
+  try {
+    // Created only if absent ('wx'): two processes starting together never overwrite each other's.
+    fs.writeFileSync(file, secret, { mode: 0o600, flag: 'wx' });
+    return secret;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+    return fs.readFileSync(file, 'utf8').trim();
+  }
 }
 
 /** Version from server/package.json (bumped together with the root package.json). */
@@ -37,6 +42,8 @@ export const config = {
   env: process.env.NODE_ENV ?? 'development',
   isProduction: process.env.NODE_ENV === 'production',
   port: Number(process.env.PORT ?? 4000),
+  /** Requests per minute from one address before it is told to slow down (RATE_LIMIT_PER_MINUTE). */
+  requestsPerMinute: Number(process.env.RATE_LIMIT_PER_MINUTE) || 20_000,
   dataDir,
   uploadsDir: path.join(dataDir, 'uploads'),
   /**

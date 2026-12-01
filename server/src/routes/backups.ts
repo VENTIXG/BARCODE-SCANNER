@@ -15,7 +15,10 @@ export const backupsRouter = Router();
 const fileParam = async (name: unknown) => {
   const n = String(name ?? '');
   if (!BACKUP_FILE_RE.test(n)) throw badRequest('Invalid backup file name');
-  const file = path.join(await backupDir(), n);
+  const dir = path.resolve(await backupDir());
+  const file = path.resolve(dir, n);
+  // Never outside the backup folder, whatever the name (the pattern above already refuses / and ..).
+  if (!file.startsWith(dir + path.sep)) throw badRequest('Invalid backup file name');
   if (!fs.existsSync(file)) throw notFound('Backup not found');
   return { name: n, file };
 };

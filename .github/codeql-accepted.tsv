@@ -1,0 +1,15 @@
+# CodeQL findings checked by hand and found not to be vulnerabilities, one per line:
+# rule<TAB>file<TAB>why. The CodeQL job ignores these (by rule and file). Any other finding of
+# high or critical severity fails it. Remove a line when its code changes in a way the reason
+# no longer covers.
+js/missing-token-validation	server/src/app.ts	CSRF: the session cookie is SameSite=Strict and every changing request needs a custom header that a cross-site page cannot send (API tests).
+js/missing-token-validation	shop/src/app.ts	CSRF: SameSite=Strict cookies, and the X-Shop-CSRF header on every change (API tests).
+js/request-forgery	shop/src/lib/fetchSafe.ts	Feed and image addresses given by administrators are fetched on purpose; every resolved address is checked when connecting, also after redirects (SSRF tests in shop/tests/imports.test.ts).
+js/path-injection	server/src/lib/backup.ts	The backup folder is chosen by an administrator in Settings, by design; it must be an absolute, writable path.
+js/path-injection	server/src/routes/backups.ts	req.file.path is the temporary file that multer created, not a name from the request.
+js/path-injection	server/src/db/dump.ts	Reads multer's temporary upload or a listed backup whose name matched the backup pattern inside the backup folder.
+js/path-injection	server/src/db/legacy/importSqlite.ts	Same as dump.ts: multer's temporary upload or a validated backup name.
+js/remote-property-injection	server/src/routes/catalog.ts	Setting keys are limited to the names in the zod schema; unknown keys are dropped before this loop.
+js/remote-property-injection	shop/src/routes/imports.ts	The header name is validated as [A-Za-z0-9-]{1,60}, so it is never __proto__ or constructor.
+js/type-confusion-through-parameter-tampering	shop/src/routes/admin.ts	The upload is used only after Buffer.isBuffer(req.body); anything else becomes an empty buffer and is refused.
+js/type-confusion-through-parameter-tampering	shop/src/lib/images.ts	Called only with that Buffer.

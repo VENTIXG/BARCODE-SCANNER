@@ -5,6 +5,7 @@ import cookieParser from 'cookie-parser';
 import compression from 'compression';
 import { publish, subscribe } from './lib/events.js';
 import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
 import { appVersion, config } from './config.js';
 import { requireAuth, requirePasswordChanged, requirePermission } from './middleware/auth.js';
 import { badRequest } from './lib/errors.js';
@@ -32,6 +33,18 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
+  // A ceiling per address for every request (sign-in has its own, much lower). High enough for an
+  // office of scanners behind one internet address; it stops a single client flooding the server.
+  app.use(
+    rateLimit({
+      windowMs: 60_000,
+      limit: config.requestsPerMinute,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      skip: (req) => req.path === '/api/health' || req.path === '/api/events',
+      message: { error: { message: 'Too many requests: try again in a minute', code: 'RATE_LIMITED' } },
+    }),
+  );
   app.use(
     helmet({
       contentSecurityPolicy: {

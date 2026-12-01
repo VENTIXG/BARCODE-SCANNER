@@ -45,6 +45,8 @@ export const config = {
   env: env.NODE_ENV ?? 'development',
   isProduction,
   port: Number(env.SHOP_PORT ?? env.PORT ?? 4100),
+  /** Requests per minute from one address before it is told to slow down. */
+  requestsPerMinute: Number(env.SHOP_RATE_LIMIT_PER_MINUTE) || 3000,
   /** postgres://... ; memory:// (tests); or a folder for the built-in PostgreSQL (development). */
   databaseUrl: (env.SHOP_DATABASE_URL ?? '').trim(),
   pgliteDir: env.SHOP_DATA_DIR ? `${env.SHOP_DATA_DIR}/pgdata` : '',
