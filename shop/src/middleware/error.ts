@@ -25,6 +25,7 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
   if (typeof e?.code === 'string' && /^22[0-9A-Z]{3}$/.test(e.code))
     return res.status(400).json({ error: { message: 'A value in the request is out of range or invalid', code: 'INVALID_VALUE' } });
   // Logged with the request id, without the body (it may hold personal data).
-  console.error(`[error] ${String(requestId ?? '')} ${req.method} ${req.path}`, err);
+  // The path comes from the request: never part of the format string.
+  console.error('[error] %s %s %s', String(requestId ?? ''), req.method, req.path, err);
   res.status(500).json({ error: { message: 'Internal server error', code: 'INTERNAL', requestId } });
 }

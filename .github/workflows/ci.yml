@@ -25,9 +25,9 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
@@ -37,6 +37,16 @@ jobs:
 
       - name: Install
         run: npm ci
+
+      - name: Known vulnerabilities in dependencies
+        # What ships (servers, web pages, the Windows app) must have none of moderate severity or
+        # above; the build and test tools are listed for information.
+        run: |
+          npm audit --omit=dev --audit-level=moderate
+          npm audit --prefix desktop --omit=dev --audit-level=moderate
+          echo "Build and test tools (not shipped):"
+          npm audit || true
+          npm audit --prefix desktop || true
 
       - name: Typecheck
         run: npm run typecheck
@@ -78,13 +88,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
 
       - name: Install, update, broken update with rollback, backup, restore, update from 1.2.0 (real Docker)
         run: sudo -E env "PATH=$PATH" deploy/test/lifecycle.sh
@@ -93,7 +103,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: E-shop in Docker (build, PostgreSQL, backups and restore, recreate, HTTPS with Caddy)
         run: deploy/test/shop-docker.sh

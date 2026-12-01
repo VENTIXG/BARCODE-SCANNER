@@ -1,0 +1,66 @@
+name: CodeQL
+
+# Static analysis for security problems in all the JavaScript and TypeScript:
+# - the warehouse server and app;
+# - the e-shop server and pages;
+# - the desktop app.
+# Results go to the repository's Security tab. The job fails on any finding of high or critical
+# security severity, so a new one is fixed before it can reach a release.
+on:
+  push:
+    branches: [main, master, 'claude/**']
+  pull_request:
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  security-events: write
+  actions: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          languages: javascript-typescript
+          queries: security-extended
+          config: |
+            paths-ignore:
+              - '**/node_modules/**'
+              - '**/dist/**'
+              - 'release/**'
+
+      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+        with:
+          category: javascript-typescript
+          output: codeql-results
+
+      - name: Fail on high or critical findings
+        run: |
+          jq -r '
+            .runs[] as $run
+            | ([$run.tool.driver.rules[]?, ($run.tool.extensions[]?.rules[]?)]
+               | map({key: .id, value: ((.properties["security-severity"] // "0") | tonumber)}) | from_entries) as $sev
+            | $run.results[]
+            | select(($sev[.ruleId] // 0) >= 7.0)
+            | "\(.ruleId)  \(.locations[0].physicalLocation.artifactLocation.uri):\(.locations[0].physicalLocation.region.startLine)  \(.message.text)"
+          ' codeql-results/*.sarif > findings.txt
+          if [ -s findings.txt ]; then
+            echo "::error::CodeQL found $(wc -l < findings.txt) high or critical security problem(s):"
+            cat findings.txt
+            exit 1
+          fi
+          echo "No high or critical findings ($(jq '[.runs[].results[]] | length' codeql-results/*.sarif) lower-severity notes, see the Security tab)."
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: codeql-sarif
+          path: codeql-results
+          retention-days: 14

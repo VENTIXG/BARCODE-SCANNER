@@ -62,7 +62,7 @@ const deriveKey = (passphrase: string, salt: Buffer) =>
 export function encryptBackup(data: Buffer, passphrase: string): Buffer {
   const salt = crypto.randomBytes(16);
   const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv('aes-256-gcm', deriveKey(passphrase, salt), iv);
+  const cipher = crypto.createCipheriv('aes-256-gcm', deriveKey(passphrase, salt), iv, { authTagLength: 16 });
   const body = Buffer.concat([cipher.update(data), cipher.final()]);
   return Buffer.concat([MAGIC, salt, iv, cipher.getAuthTag(), body]);
 }
@@ -74,7 +74,8 @@ export function decryptBackup(data: Buffer, passphrase: string): Buffer {
   const salt = data.subarray(8, 24);
   const iv = data.subarray(24, 36);
   const tag = data.subarray(36, 52);
-  const decipher = crypto.createDecipheriv('aes-256-gcm', deriveKey(passphrase, salt), iv);
+  // The full 16-byte tag, always: a shortened tag would be easier to forge.
+  const decipher = crypto.createDecipheriv('aes-256-gcm', deriveKey(passphrase, salt), iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   try {
     return Buffer.concat([decipher.update(data.subarray(52)), decipher.final()]);

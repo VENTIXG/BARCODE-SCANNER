@@ -60,7 +60,7 @@ export function autoMap(headers: string[]): Mapping {
   for (const pass of [0, 1]) {
     for (const h of headers) {
       if (used.has(h)) continue;
-      const n = norm(h.replace(/^@/, '').replace(/.*\//, pass === 0 ? '' : '')) || norm(h);
+      const n = norm(h.replace(/^@/, '').replace(/.*\//, '')) || norm(h);
       let best: { f: Field; len: number } | null = null;
       for (const f of FIELDS) {
         if (out[f]) continue;

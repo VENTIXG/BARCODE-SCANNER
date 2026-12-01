@@ -145,6 +145,10 @@ main() {
       GENERATED_PASSWORD=1
     fi
     ((${#ADMIN_PASSWORD} >= 12)) || die "Το ADMIN_PASSWORD πρέπει να έχει τουλάχιστον 12 χαρακτήρες."
+    # The examples of the guides, copied as they are, would be a password everyone knows.
+    case "$ADMIN_PASSWORD" in
+      'Apothiki-Kodikos-2026' | 'ΔΙΚΟΣ-ΣΑΣ' | 'a long password') die "Το ADMIN_PASSWORD είναι το παράδειγμα των οδηγιών: βάλτε δικό σας κωδικό." ;;
+    esac
     [[ "$ADMIN_PASSWORD" != *"'"* ]] || die "Το ADMIN_PASSWORD δεν μπορεί να περιέχει το σύμβολο '"
     COOKIE_SECURE=true
     [[ "$DOMAIN" == ":80" ]] && COOKIE_SECURE=false

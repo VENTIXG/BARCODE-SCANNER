@@ -20,7 +20,7 @@ function key(): Buffer {
 
 export function encrypt(plain: string): string {
   const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', key(), iv);
+  const c = crypto.createCipheriv('aes-256-gcm', key(), iv, { authTagLength: 16 });
   const body = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
   return `v1:${Buffer.concat([iv, c.getAuthTag(), body]).toString('base64')}`;
 }
@@ -30,7 +30,9 @@ export function decrypt(stored: string): string | null {
   try {
     if (!stored.startsWith('v1:')) return null;
     const raw = Buffer.from(stored.slice(3), 'base64');
-    const d = crypto.createDecipheriv('aes-256-gcm', key(), raw.subarray(0, 12));
+    // The full 16-byte tag, always: a shortened tag would be easier to forge.
+    if (raw.length < 28) return null;
+    const d = crypto.createDecipheriv('aes-256-gcm', key(), raw.subarray(0, 12), { authTagLength: 16 });
     d.setAuthTag(raw.subarray(12, 28));
     return Buffer.concat([d.update(raw.subarray(28)), d.final()]).toString('utf8');
   } catch {

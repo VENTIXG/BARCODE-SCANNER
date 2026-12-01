@@ -58,11 +58,11 @@ curl -fsSL https://github.com/ventixg/barcode-scanner/releases/latest/download/i
 και έναν **κωδικό**. Σημειώστε τον, γιατί δεν εμφανίζεται ξανά.
 
 **Τρόπος Β, χωρίς SSH:** όταν φτιάχνετε τον server, οι περισσότεροι πάροχοι έχουν πεδίο **«User data» / «Cloud-init»**.
-Επικολλήστε εκεί το παρακάτω, με το δικό σας domain και κωδικό (τουλάχιστον 12 χαρακτήρες, λατινικοί, χωρίς το σύμβολο `'`):
+Επικολλήστε εκεί το παρακάτω, με το δικό σας domain, και στη θέση του `ΔΙΚΟΣ-ΣΑΣ` τον δικό σας κωδικό (τουλάχιστον 12 χαρακτήρες, λατινικοί, χωρίς το σύμβολο `'`):
 
 ```bash
 #!/bin/bash
-curl -fsSL https://github.com/ventixg/barcode-scanner/releases/latest/download/install.sh | DOMAIN=apothiki.etaireia.gr ADMIN_PASSWORD='Apothiki-Kodikos-2026' bash -s -- --yes
+curl -fsSL https://github.com/ventixg/barcode-scanner/releases/latest/download/install.sh | DOMAIN=apothiki.etaireia.gr ADMIN_PASSWORD='ΔΙΚΟΣ-ΣΑΣ' bash -s -- --yes
 ```
 
 Ο server εγκαθιστά τα πάντα μόνος του σε περίπου 5 λεπτά. Μετά φτιάξτε την εγγραφή DNS του βήματος 2 με την IP που
