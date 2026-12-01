@@ -26,6 +26,7 @@ import { transactionsRouter } from './routes/transactions.js';
 import { usersRouter } from './routes/users.js';
 import { backupsRouter } from './routes/backups.js';
 import { systemRouter } from './routes/system.js';
+import { shopSyncRouter } from './routes/shopSync.js';
 
 export function createApp() {
   const app = express();
@@ -117,6 +118,7 @@ export function createApp() {
   api.use('/users', requirePermission('users.manage'), usersRouter);
   api.use('/backups', requirePermission('settings.manage'), backupsRouter);
   api.use('/system', requirePermission('settings.manage'), systemRouter);
+  api.use('/shop-sync', requirePermission('settings.manage'), shopSyncRouter);
   api.use(notFoundHandler);
 
   app.use('/api', api);

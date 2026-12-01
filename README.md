@@ -159,8 +159,11 @@ server/
   src/lib/importer.ts   Excel import validation + import
   src/lib/matching.ts   finding the product of a line by SKU, barcode or description (reliable vs. suggestion)
   src/lib/invoices.ts   supplier invoice lines: matching, saved supplier descriptions/codes, duplicate invoices
+  src/lib/shopSync.ts   sends product, stock and price changes to the e-shop (outbox filled by triggers, migration 103)
   src/routes/           REST API
   tests/                API integration tests
+shop/                   e-shop backend (in development): catalog, inventory, warehouse sync receiver,
+                        admin API, public store API — see shop/README.md and docs/shop/
 ```
 
 ### Stock ledger

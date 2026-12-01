@@ -14,6 +14,7 @@ WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY server/package.json server/
 COPY client/package.json client/
+COPY shop/package.json shop/
 RUN npm ci --ignore-scripts
 COPY . .
 RUN npm run build
@@ -24,6 +25,7 @@ WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY server/package.json server/
 COPY client/package.json client/
+COPY shop/package.json shop/
 RUN npm ci --omit=dev --ignore-scripts && mkdir -p /out/data \
   && find node_modules/@electric-sql/pglite/dist \( -name '*.map' -o \( -name '*.tar.gz' ! -name citext.tar.gz \) \) -delete
 

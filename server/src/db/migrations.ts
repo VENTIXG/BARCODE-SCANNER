@@ -415,6 +415,111 @@ export const migrations: Migration[] = [
     CREATE INDEX ix_product_imports_hash ON product_imports (file_hash);
     `,
   },
+  {
+    version: 103,
+    name: 'shop_sync_outbox',
+    sql: /* sql */ `
+    -- Transactional outbox for the e-shop (lib/shopSync.ts). Triggers write here inside the
+    -- same transaction as the change itself, so no write path (form, scanner, import, invoice,
+    -- document, reversal, restore) can change a product without the shop hearing about it.
+    -- One row per product: later changes replace the pending one with a newer version, so the
+    -- table never grows beyond the number of products, also while no shop is connected.
+    CREATE SEQUENCE shop_sync_version_seq;
+    -- Versions start at the current time in microseconds: a database created later (a new
+    -- installation, a restored backup) continues above the versions a shop has already seen.
+    SELECT setval('shop_sync_version_seq', (extract(epoch FROM clock_timestamp()) * 1000000)::bigint);
+
+    CREATE TABLE shop_sync_outbox (
+      -- No foreign key: the row must outlive a deleted product (the shop archives it).
+      product_id       INTEGER PRIMARY KEY,
+      sku              TEXT    NOT NULL,
+      version          BIGINT  NOT NULL,
+      changed_at       TEXT    NOT NULL DEFAULT ims_now(),
+      attempts         INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at  TEXT,
+      last_error       TEXT
+    );
+    CREATE INDEX ix_shop_sync_outbox_due ON shop_sync_outbox (next_attempt_at, version);
+
+    CREATE OR REPLACE FUNCTION ims_shop_enqueue(pid integer, psku text) RETURNS void LANGUAGE sql AS $$
+      INSERT INTO shop_sync_outbox (product_id, sku, version, changed_at, attempts, next_attempt_at, last_error)
+      VALUES (pid, psku, nextval('shop_sync_version_seq'), ims_now(), 0, NULL, NULL)
+      ON CONFLICT (product_id) DO UPDATE SET sku = EXCLUDED.sku, version = EXCLUDED.version,
+        changed_at = EXCLUDED.changed_at, attempts = 0, next_attempt_at = NULL, last_error = NULL
+    $$;
+
+    CREATE OR REPLACE FUNCTION ims_shop_products_trg() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF TG_OP = 'DELETE' THEN
+        PERFORM ims_shop_enqueue(OLD.id, OLD.sku::text);
+        RETURN OLD;
+      END IF;
+      -- Only what the shop receives; updated_at alone is not a change.
+      IF TG_OP = 'UPDATE' AND (OLD.sku, OLD.barcode, OLD.name, OLD.description, OLD.category_id, OLD.supplier_id,
+          OLD.unit, OLD.purchase_price, OLD.selling_price, OLD.status, OLD.parent_id, OLD.size)
+        IS NOT DISTINCT FROM (NEW.sku, NEW.barcode, NEW.name, NEW.description, NEW.category_id, NEW.supplier_id,
+          NEW.unit, NEW.purchase_price, NEW.selling_price, NEW.status, NEW.parent_id, NEW.size) THEN
+        RETURN NEW;
+      END IF;
+      PERFORM ims_shop_enqueue(NEW.id, NEW.sku::text);
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER trg_shop_sync_products AFTER INSERT OR UPDATE OR DELETE ON products
+      FOR EACH ROW EXECUTE FUNCTION ims_shop_products_trg();
+
+    CREATE OR REPLACE FUNCTION ims_shop_inventory_trg() RETURNS trigger LANGUAGE plpgsql AS $$
+    DECLARE pid integer := CASE WHEN TG_OP = 'DELETE' THEN OLD.product_id ELSE NEW.product_id END;
+    BEGIN
+      IF TG_OP = 'UPDATE' AND OLD.quantity IS NOT DISTINCT FROM NEW.quantity AND OLD.product_id = NEW.product_id THEN
+        RETURN NEW;
+      END IF;
+      -- A product being deleted is announced by its own trigger.
+      PERFORM ims_shop_enqueue(p.id, p.sku::text) FROM products p WHERE p.id = pid;
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER trg_shop_sync_inventory AFTER INSERT OR UPDATE OR DELETE ON inventory
+      FOR EACH ROW EXECUTE FUNCTION ims_shop_inventory_trg();
+
+    -- The shop receives category and supplier names: a rename reaches every product.
+    CREATE OR REPLACE FUNCTION ims_shop_category_trg() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF OLD.name IS DISTINCT FROM NEW.name THEN
+        PERFORM ims_shop_enqueue(p.id, p.sku::text) FROM products p WHERE p.category_id = NEW.id;
+      END IF;
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER trg_shop_sync_categories AFTER UPDATE ON categories FOR EACH ROW EXECUTE FUNCTION ims_shop_category_trg();
+    CREATE OR REPLACE FUNCTION ims_shop_supplier_trg() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      IF OLD.name IS DISTINCT FROM NEW.name THEN
+        PERFORM ims_shop_enqueue(p.id, p.sku::text) FROM products p WHERE p.supplier_id = NEW.id;
+      END IF;
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER trg_shop_sync_suppliers AFTER UPDATE ON suppliers FOR EACH ROW EXECUTE FUNCTION ims_shop_supplier_trg();
+
+    -- State of the connection (last delivery, last error, a requested full comparison). Not part
+    -- of backups: it describes this database's deliveries, not business data.
+    CREATE TABLE shop_sync_state (
+      key    TEXT PRIMARY KEY,
+      value  TEXT
+    );
+    -- A restored backup replaces all products at once (TRUNCATE fires no row triggers): the shop
+    -- then gets the full list of products, and archives the ones that are gone.
+    CREATE OR REPLACE FUNCTION ims_shop_truncate_trg() RETURNS trigger LANGUAGE plpgsql AS $$
+    BEGIN
+      INSERT INTO shop_sync_state (key, value) VALUES ('snapshot_requested', ims_now())
+        ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value;
+      RETURN NULL;
+    END $$;
+    CREATE TRIGGER trg_shop_sync_truncate AFTER TRUNCATE ON products FOR EACH STATEMENT EXECUTE FUNCTION ims_shop_truncate_trg();
+
+    -- Products that exist before the shop is connected are sent on the first connection.
+    INSERT INTO shop_sync_outbox (product_id, sku, version)
+      SELECT id, sku::text, nextval('shop_sync_version_seq') FROM products ORDER BY id;
+    INSERT INTO shop_sync_state (key, value) VALUES ('snapshot_requested', ims_now());
+    `,
+  },
 ];
 
 /** Newest schema this version of the program knows. */

@@ -1,0 +1,44 @@
+# E-shop backend with its own PostgreSQL (development and staging).
+#   cp shop/.env.example shop/.env   -> fill in SHOP_JWT_SECRET, WAREHOUSE_KEYS, SHOP_ADMIN_*, SHOP_DB_PASSWORD
+#   docker compose -f docker-compose.shop.yml --env-file shop/.env up -d --build
+# Production: put it behind HTTPS (deploy/server/caddy has the pattern) and never publish the
+# database port. The warehouse reaches the shop over HTTPS only.
+name: warehouse-shop
+
+services:
+  shop-db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_DB: shop
+      POSTGRES_PASSWORD: ${SHOP_DB_PASSWORD:?Set SHOP_DB_PASSWORD (a long random string)}
+    volumes:
+      - shop-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  shop:
+    build:
+      context: .
+      dockerfile: shop/Dockerfile
+    image: warehouse-shop:dev
+    restart: unless-stopped
+    depends_on:
+      shop-db:
+        condition: service_healthy
+    environment:
+      SHOP_DATABASE_URL: postgres://shop:${SHOP_DB_PASSWORD}@shop-db:5432/shop
+      SHOP_JWT_SECRET: ${SHOP_JWT_SECRET:?Set SHOP_JWT_SECRET (at least 32 characters)}
+      WAREHOUSE_KEYS: ${WAREHOUSE_KEYS:?Set WAREHOUSE_KEYS (npm run create-admin -w shop -- key)}
+      SHOP_ADMIN_EMAIL: ${SHOP_ADMIN_EMAIL:-}
+      SHOP_ADMIN_PASSWORD: ${SHOP_ADMIN_PASSWORD:-}
+      SHOP_STORE_ORIGINS: ${SHOP_STORE_ORIGINS:-}
+    ports:
+      - "127.0.0.1:${SHOP_PORT:-4100}:4100"
+
+volumes:
+  shop-db:

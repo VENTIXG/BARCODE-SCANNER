@@ -1,0 +1,79 @@
+import crypto from 'node:crypto';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import helmet from 'helmet';
+import { config } from './config.js';
+import { getDb } from './db/index.js';
+import { errorHandler, notFoundHandler } from './middleware/error.js';
+import { requireAdmin } from './middleware/auth.js';
+import { adminRouter } from './routes/admin.js';
+import { authRouter } from './routes/auth.js';
+import { integrationRouter } from './routes/integration.js';
+import { storeRouter } from './routes/store.js';
+
+export function createApp() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', config.trustProxy);
+  app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
+  // A request id on every answer and log line, so a warehouse event can be traced end to end.
+  app.use((req, res, next) => {
+    const given = req.get('x-request-id') ?? req.get('x-warehouse-request-id');
+    res.setHeader('x-request-id', given && /^[A-Za-z0-9._:-]{8,100}$/.test(given) ? given : crypto.randomUUID());
+    next();
+  });
+
+  app.get('/health', async (_req, res) => {
+    try {
+      await getDb().value('SELECT 1');
+      res.json({ ok: true, database: 'ok' });
+    } catch {
+      res.status(503).json({ ok: false, database: 'unavailable' });
+    }
+  });
+
+  // Machine-to-machine: parses (and signs over) its own body.
+  app.use('/api/v1/integrations/warehouse', integrationRouter);
+
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+
+  // Public store API: readable from the storefront's origin(s) only (CORS), no cookies.
+  app.use('/api/v1/store', (req, res, next) => {
+    const origin = req.get('origin');
+    if (origin && config.storeOrigins.includes(origin)) {
+      res.set({ 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Methods': 'GET' });
+    }
+    if (req.method === 'OPTIONS') return res.status(204).end();
+    next();
+  });
+  app.use('/api/v1/store', storeRouter);
+
+  app.get('/media/:id', async (req, res, next) => {
+    try {
+      const n = Number(req.params.id);
+      if (!Number.isSafeInteger(n) || n <= 0 || n > 2_147_483_647) return res.status(404).end();
+      // Only images of products that are on the public site.
+      const img = await getDb().get<{ content_type: string; data: Uint8Array }>(
+        `SELECT im.content_type, im.data FROM product_images im JOIN products p ON p.id = im.product_id
+          WHERE im.id = ? AND p.status = 'PUBLISHED' AND p.wh_status = 'ACTIVE'`,
+        n,
+      );
+      if (!img) return res.status(404).end();
+      res.set({ 'Content-Type': img.content_type, 'Cache-Control': 'public, max-age=604800, immutable', 'X-Content-Type-Options': 'nosniff' });
+      res.send(Buffer.from(img.data));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  app.use('/api/admin/auth', authRouter);
+  app.use('/api/admin', requireAdmin, (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  }, adminRouter);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+  return app;
+}

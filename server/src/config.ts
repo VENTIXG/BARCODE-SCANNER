@@ -56,4 +56,17 @@ export const config = {
   clientDist: path.resolve(serverRoot, '..', 'client', 'dist'),
   /** Server deployments: refuse to create the first admin with a default password. */
   requireAdminPassword: process.env.REQUIRE_ADMIN_PASSWORD === 'true',
+  /**
+   * E-shop connection (lib/shopSync.ts): the shop's address and the key pair the shop issued.
+   * All three set: product, stock and price changes are sent to the shop. Empty: no shop.
+   */
+  shopSync: {
+    url: (process.env.SHOP_SYNC_URL ?? '').trim().replace(/\/+$/, ''),
+    keyId: (process.env.SHOP_SYNC_KEY_ID ?? '').trim(),
+    secret: (process.env.SHOP_SYNC_SECRET ?? '').trim(),
+    /** Seconds between checks for changes when nothing announced one. */
+    intervalSeconds: Number(process.env.SHOP_SYNC_INTERVAL ?? 15),
+    /** Plain http:// is refused except to this computer, unless explicitly allowed (tests, private networks). */
+    allowHttp: process.env.SHOP_SYNC_ALLOW_HTTP === 'true',
+  },
 };

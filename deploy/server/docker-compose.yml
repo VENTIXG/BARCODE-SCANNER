@@ -66,6 +66,10 @@ services:
       S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
       S3_PREFIX: ${S3_PREFIX:-}
       S3_KEEP: ${S3_KEEP:-}
+      # E-shop connection (docs/shop/WAREHOUSE_INTEGRATION.md); empty = no shop.
+      SHOP_SYNC_URL: ${SHOP_SYNC_URL:-}
+      SHOP_SYNC_KEY_ID: ${SHOP_SYNC_KEY_ID:-}
+      SHOP_SYNC_SECRET: ${SHOP_SYNC_SECRET:-}
       BACKUP_PASSPHRASE: ${BACKUP_PASSPHRASE:-}
     volumes:
       - ./data:/data

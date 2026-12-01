@@ -5,22 +5,24 @@
   "description": "Inventory Management System with barcode scanning, Excel import/export and full audit trail",
   "workspaces": [
     "server",
-    "client"
+    "client",
+    "shop"
   ],
   "scripts": {
     "dev": "concurrently -n server,client -c blue,green \"npm run dev -w server\" \"npm run dev -w client\"",
     "build": "npm run build -w client && npm run build -w server",
     "start": "npm run start -w server",
     "seed": "npm run seed -w server",
-    "test": "npm run test -w server",
-    "typecheck": "npm run typecheck -w server && npm run typecheck -w client",
+    "test": "npm run test -w server && npm run test -w shop",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w client && npm run typecheck -w shop",
     "desktop": "npm ci --prefix desktop && npm run start --prefix desktop",
     "desktop:win": "npm ci --prefix desktop && npm run dist:win --prefix desktop",
     "e2e": "node --test --test-timeout=180000 e2e/multi-pc.e2e.mjs e2e/forms.e2e.mjs e2e/invoice.e2e.mjs e2e/import.e2e.mjs e2e/screens.e2e.mjs e2e/workflow.e2e.mjs",
     "e2e:desktop": "xvfb-run -a node --test --test-timeout=300000 e2e/desktop.e2e.mjs",
     "test:server-lifecycle": "sudo -E env \"PATH=$PATH\" deploy/test/lifecycle.sh",
     "version:patch": "npm version patch --no-git-tag-version --workspaces --include-workspace-root",
-    "version:minor": "npm version minor --no-git-tag-version --workspaces --include-workspace-root"
+    "version:minor": "npm version minor --no-git-tag-version --workspaces --include-workspace-root",
+    "shop:dev": "npm run dev -w shop"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

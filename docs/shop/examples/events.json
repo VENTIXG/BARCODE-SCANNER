@@ -1,0 +1,33 @@
+{
+  "source": "warehouse-ims",
+  "sentAt": "2026-12-01T09:00:00.000Z",
+  "events": [
+    {
+      "id": "wh-1796080000000001",
+      "type": "product.updated",
+      "version": "1796080000000001",
+      "occurredAt": "2026-12-01T08:59:59.512Z",
+      "externalId": "42",
+      "product": {
+        "externalId": "42",
+        "parentExternalId": null,
+        "sku": "ABC 123",
+        "barcode": "0012345678905",
+        "name": "Premium Product Black",
+        "description": "Premium Product Black",
+        "category": "Ρούχα",
+        "supplier": "BRANDBQ",
+        "unit": "pcs",
+        "size": null,
+        "status": "ACTIVE",
+        "purchasePrice": "12.5000",
+        "sellingPrice": "19.90",
+        "quantity": 15
+      }
+    },
+    { "id": "wh-1796080000000002", "type": "inventory.updated", "version": "1796080000000002", "externalId": "42", "quantity": 8 },
+    { "id": "wh-1796080000000003", "type": "price.updated", "version": "1796080000000003", "externalId": "42", "sellingPrice": "24.90" },
+    { "id": "wh-1796080000000004", "type": "product.archived", "version": "1796080000000004", "externalId": "57", "sku": "OLD 1" },
+    { "id": "wh-snapshot-1796080000000005", "type": "catalog.snapshot", "version": "1796080000000005", "externalIds": ["42", "43", "44"] }
+  ]
+}

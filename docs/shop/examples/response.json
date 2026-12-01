@@ -1,0 +1,10 @@
+{
+  "results": [
+    { "id": "wh-1796080000000001", "status": "applied" },
+    { "id": "wh-1796080000000002", "status": "applied" },
+    { "id": "wh-1796080000000003", "status": "applied" },
+    { "id": "wh-1796080000000004", "status": "applied", "message": "Not in the shop: nothing to archive" },
+    { "id": "wh-snapshot-1796080000000005", "status": "held", "message": "2 of 5 products would be archived (limit 0); waiting for confirmation in the admin" }
+  ],
+  "summary": { "applied": 4, "held": 1 }
+}

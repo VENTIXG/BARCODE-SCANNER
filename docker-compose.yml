@@ -37,6 +37,9 @@ services:
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       SESSION_HOURS: ${SESSION_HOURS:-12}
       REQUIRE_ADMIN_PASSWORD: "true"
+      SHOP_SYNC_URL: ${SHOP_SYNC_URL:-}
+      SHOP_SYNC_KEY_ID: ${SHOP_SYNC_KEY_ID:-}
+      SHOP_SYNC_SECRET: ${SHOP_SYNC_SECRET:-}
     volumes:
       - ims-data:/data
     expose:

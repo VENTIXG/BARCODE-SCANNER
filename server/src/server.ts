@@ -5,6 +5,7 @@ import { closeDb, initDb } from './db/index.js';
 import { createApp } from './app.js';
 import { startBackupScheduler, stopBackupScheduler } from './lib/backup.js';
 import { startOffsiteSync, stopOffsiteSync } from './lib/offsite.js';
+import { startShopSync, stopShopSync } from './lib/shopSync.js';
 
 export interface RunningServer {
   port: number;
@@ -33,6 +34,7 @@ export async function startServer(
   await initDb(); // open + migrate before accepting requests
   startBackupScheduler();
   startOffsiteSync();
+  startShopSync();
   const server = http.createServer(createApp());
   const port = opts.port ?? config.port;
   try {
@@ -49,6 +51,7 @@ export async function startServer(
       new Promise<void>((resolve) => {
         stopBackupScheduler();
         stopOffsiteSync();
+        stopShopSync();
         server.closeAllConnections?.();
         server.close(() => {
           closeDb().then(resolve, (e) => {
