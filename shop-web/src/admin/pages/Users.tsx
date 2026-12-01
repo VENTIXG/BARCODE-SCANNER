@@ -21,7 +21,13 @@ export function UsersPage() {
   const me = useMe();
   const can = useCan();
   const qc = useQueryClient();
-  const users = useQuery({ queryKey: ['users'], queryFn: () => api.get<{ id: number; email: string; full_name: string; role: string; is_active: boolean; must_change_password: boolean; last_login_at: string | null }[]>('/api/admin/users') });
+  const users = useQuery({ queryKey: ['users'], queryFn: () => api.get<{ id: number; email: string; full_name: string; role: string; is_active: boolean; must_change_password: boolean; two_factor: boolean; last_login_at: string | null }[]>('/api/admin/users') });
+  const [resetFor, setResetFor] = useState<{ id: number; email: string } | null>(null);
+  const reset = useMutation({
+    mutationFn: (id: number) => api.post(`/api/admin/users/${id}/reset-two-factor`),
+    onSuccess: () => { toast.success('Ο διπλός έλεγχος απενεργοποιήθηκε· ο χρήστης θα τον ρυθμίσει ξανά'); setResetFor(null); qc.invalidateQueries({ queryKey: ['users'] }); },
+    onError: (e) => toast.error((e as Error).message),
+  });
   const audit = useQuery({ queryKey: ['audit'], queryFn: () => api.get<{ id: number; action: string; entity_type: string | null; entity_id: string | null; user_email: string | null; ip: string | null; created_at: string }[]>('/api/admin/audit?pageSize=100'), enabled: can('audit.view') });
   const [form, setForm] = useState<{ email: string; fullName: string; role: string; password: string } | null>(null);
   const err = (e: unknown) => toast.error((e as Error).message);
@@ -34,14 +40,17 @@ export function UsersPage() {
         <Table head={<tr><Th>Χρήστης</Th><Th>Ρόλος</Th><Th>Τελευταία σύνδεση</Th><Th /></tr>}>
           {users.data?.map((u) => (
             <tr key={u.id}>
-              <Td>{u.full_name}<div className="text-xs text-muted">{u.email} {!u.is_active && <Badge tone="bad">ανενεργός</Badge>} {u.must_change_password && <Badge tone="warn">προσωρινός κωδικός</Badge>}</div></Td>
+              <Td>{u.full_name}<div className="text-xs text-muted">{u.email} {!u.is_active && <Badge tone="bad">ανενεργός</Badge>} {u.must_change_password && <Badge tone="warn">προσωρινός κωδικός</Badge>} {u.two_factor ? <Badge tone="ok">2FA</Badge> : null}</div></Td>
               <Td>
                 <Select className="w-auto" value={u.role} disabled={u.id === me.id} onChange={(e) => update.mutate({ id: u.id, body: { role: e.target.value } })} aria-label="Ρόλος">
                   {Object.entries(ROLES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                 </Select>
               </Td>
               <Td className="text-fg-2">{when(u.last_login_at)}</Td>
-              <Td className="text-right">{u.id !== me.id && <Button size="sm" variant="ghost" onClick={() => update.mutate({ id: u.id, body: { isActive: !u.is_active } })}>{u.is_active ? 'Απενεργοποίηση' : 'Ενεργοποίηση'}</Button>}</Td>
+              <Td className="text-right">
+                {u.id !== me.id && u.two_factor && <Button size="sm" variant="ghost" onClick={() => setResetFor({ id: u.id, email: u.email })}>Επαναφορά 2FA</Button>}
+                {u.id !== me.id && <Button size="sm" variant="ghost" onClick={() => update.mutate({ id: u.id, body: { isActive: !u.is_active } })}>{u.is_active ? 'Απενεργοποίηση' : 'Ενεργοποίηση'}</Button>}
+              </Td>
             </tr>
           ))}
         </Table>
@@ -55,6 +64,14 @@ export function UsersPage() {
           </Table>
         </Card>
       )}
+      <Modal
+        open={!!resetFor}
+        title="Επαναφορά διπλού ελέγχου;"
+        onClose={() => setResetFor(null)}
+        footer={<><Button variant="ghost" onClick={() => setResetFor(null)}>Άκυρο</Button><Button variant="danger" loading={reset.isPending} onClick={() => resetFor && reset.mutate(resetFor.id)}>Επαναφορά</Button></>}
+      >
+        <p className="text-sm">Για όταν ο χρήστης {resetFor?.email} έχασε το κινητό και τους κωδικούς ανάκτησης. Αποσυνδέεται από παντού και συνδέεται ξανά μόνο με τον κωδικό του, ώσπου να ρυθμίσει νέο διπλό έλεγχο.</p>
+      </Modal>
       <Modal open={!!form} title="Νέος χρήστης" onClose={() => setForm(null)} footer={<Button variant="primary" loading={create.isPending} onClick={() => create.mutate()}>Δημιουργία</Button>}>
         {form && (
           <div className="space-y-4">

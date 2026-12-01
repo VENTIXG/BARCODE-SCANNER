@@ -5,6 +5,7 @@ import clsx from 'clsx';
 import { Bell, Boxes, FileUp, ClipboardList, Cog, FolderTree, LayoutDashboard, LogOut, Mail, Menu, RefreshCw, ShieldCheck, Tags, Truck, Users, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { ChangePassword, SessionGate, useCan, useMe } from './session';
+import { TwoFactorPanel } from './TwoFactor';
 import { Modal } from '../lib/ui';
 import { Dashboard } from './pages/Dashboard';
 import { Products } from './pages/Products';
@@ -88,7 +89,7 @@ function Shell() {
         <div className="absolute inset-x-0 bottom-0 border-t border-line p-3 text-xs text-muted">
           <div className="truncate" title={me.email}>{me.email}</div>
           <div className="mt-2 flex gap-3">
-            <button className="hover:text-fg" onClick={() => setPw(true)}>Κωδικός</button>
+            <button className="hover:text-fg" onClick={() => setPw(true)}>Λογαριασμός</button>
             <button className="inline-flex items-center gap-1 hover:text-fg" onClick={logout}>
               <LogOut className="size-3" /> Αποσύνδεση
             </button>
@@ -125,8 +126,15 @@ function Shell() {
           </Routes>
         </main>
       </div>
-      <Modal open={pw} title="Αλλαγή κωδικού" onClose={() => setPw(false)}>
-        <ChangePassword onDone={() => setPw(false)} />
+      <Modal open={pw} title="Ο λογαριασμός μου" onClose={() => setPw(false)}>
+        <section className="space-y-3">
+          <h3 className="text-sm font-semibold">Διπλός έλεγχος σύνδεσης</h3>
+          <TwoFactorPanel />
+        </section>
+        <section className="mt-6 space-y-3 border-t border-line pt-5">
+          <h3 className="text-sm font-semibold">Αλλαγή κωδικού</h3>
+          <ChangePassword onDone={() => setPw(false)} />
+        </section>
       </Modal>
     </div>
   );

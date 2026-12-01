@@ -15,6 +15,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { ROOT, apiLogin, launchBrowser, log, testServer, uiLogin, until } from './lib.mjs';
 import { fakeSmtp } from '../shop/tests/fakeSmtp.ts';
+import { base32Decode, hotp } from '../shop/src/lib/totp.ts';
 
 const SHOP_PORT = 4731;
 const SHOP = `http://127.0.0.1:${SHOP_PORT}`;
@@ -171,6 +172,31 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await page.getByRole('link', { name: 'Λήψη' }).first().click();
     assert.match((await download).suggestedFilename(), /^eshop_\d{4}-\d{2}-\d{2}_\d{6}_manual\.jsonl\.gz$/);
     await shot(page, '11-admin-backups');
+
+    // Two-step sign-in: set up from the account (QR code), then sign out and in with a code.
+    await page.getByRole('button', { name: 'Λογαριασμός' }).click();
+    const account = page.getByRole('dialog');
+    await account.getByRole('button', { name: 'Ενεργοποίηση' }).click();
+    await account.getByLabel('Ο κωδικός σας (για επιβεβαίωση)').fill('Owner-Passw0rd');
+    await account.getByRole('button', { name: 'Συνέχεια' }).click();
+    await account.getByAltText('Κωδικός QR για την εφαρμογή επαλήθευσης').waitFor();
+    const totpSecret = (await account.locator('.font-mono.break-all').textContent()).replace(/\s/g, '');
+    const step = Math.floor(Date.now() / 30_000);
+    await account.getByLabel('Κωδικός από την εφαρμογή').fill(hotp(base32Decode(totpSecret), step));
+    await account.getByRole('button', { name: 'Ενεργοποίηση' }).click();
+    await account.getByText('Δεν θα ξαναεμφανιστούν', { exact: false }).waitFor();
+    assert.equal(await account.locator('ol li').count(), 10);
+    await shot(page, '12-admin-two-factor');
+    await account.getByRole('button', { name: 'Τους φύλαξα' }).click();
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Αποσύνδεση' }).click();
+    await page.getByRole('heading', { name: 'Σύνδεση στη διαχείριση' }).waitFor();
+    await page.getByLabel('E-mail').fill('owner@example.com');
+    await page.getByLabel('Κωδικός').fill('Owner-Passw0rd');
+    await page.getByRole('button', { name: 'Σύνδεση' }).click();
+    await page.getByLabel('Κωδικός 6 ψηφίων').fill(hotp(base32Decode(totpSecret), step + 1));
+    await page.getByRole('button', { name: 'Σύνδεση', exact: true }).click();
+    await page.getByRole('heading', { name: 'Πίνακας' }).waitFor();
 
     // Import center: a CSV with a description for this product and a product the warehouse lacks.
     await page.goto(`${SHOP}/admin/imports`);

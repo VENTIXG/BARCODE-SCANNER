@@ -29,6 +29,8 @@ export const settingsSchema = z.object({
   bankTransferHours: z.number().int().min(1).max(24 * 14),
   /** The warehouse counts as offline after this long without contact: new orders need a person's check. */
   warehouseStaleMinutes: z.number().int().min(1).max(7 * 24 * 60),
+  /** Administrators (SUPER_ADMIN, ADMIN) must use two-step sign-in. */
+  twoFactorForAdmins: z.boolean(),
   /** Texts of the information pages (about, contact, shipping, faq, terms, privacy), written by the owner. */
   pages: z.partialRecord(z.enum(['about', 'contact', 'shipping', 'faq', 'terms', 'privacy']), z.string().max(50_000)),
 });
@@ -49,6 +51,7 @@ export const DEFAULT_SETTINGS: Settings = {
   cardReservationMinutes: 30,
   bankTransferHours: 72,
   warehouseStaleMinutes: 30,
+  twoFactorForAdmins: false,
   pages: {},
 };
 

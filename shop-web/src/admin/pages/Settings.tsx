@@ -23,6 +23,7 @@ interface Settings {
   cardReservationMinutes: number;
   bankTransferHours: number;
   warehouseStaleMinutes: number;
+  twoFactorForAdmins: boolean;
   pages: Record<string, string>;
 }
 
@@ -94,6 +95,15 @@ export function SettingsPage() {
         </Card>
         {can('settings.manage') && <EmailSettings storeName={s.data?.storeName ?? ''} storeEmail={s.data?.storeEmail ?? ''} />}
         {can('settings.manage') && <BackupsCard />}
+        <Card title="Ασφάλεια">
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={f.twoFactorForAdmins} onChange={(e) => set('twoFactorForAdmins', e.target.checked)} />
+            <span>
+              Υποχρεωτικός διπλός έλεγχος σύνδεσης για τους διαχειριστές
+              <span className="mt-1 block text-xs text-muted">Πριν το ενεργοποιήσετε, ρυθμίστε τον δικό σας (Λογαριασμός, κάτω αριστερά). Όποιος διαχειριστής δεν τον έχει θα κληθεί να τον ρυθμίσει στην επόμενη σύνδεση.</span>
+            </span>
+          </label>
+        </Card>
         <Card title="Σελίδες πληροφοριών">
           <p className="mb-3 text-xs text-muted">Το κείμενο εμφανίζεται όπως το γράφετε. Οι όροι και η πολιτική απορρήτου πρέπει να ελεγχθούν από νομικό.</p>
           <div className="space-y-4">

@@ -2,6 +2,7 @@ import { createContext, useContext, useState, type FormEvent, type ReactNode } f
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '../lib/api';
 import { Button, ErrorBox, Field, Input, Spinner } from '../lib/ui';
+import { TwoFactorRequired } from './TwoFactor';
 
 export interface Me {
   id: number;
@@ -9,6 +10,9 @@ export interface Me {
   role: string;
   mustChangePassword: boolean;
   permissions: string[];
+  twoFactor: boolean;
+  twoFactorRequired: boolean;
+  recoveryCodesLeft: number | null;
 }
 
 const Ctx = createContext<Me | null>(null);
@@ -24,6 +28,7 @@ export function SessionGate({ children }: { children: ReactNode }) {
   if (me.error instanceof ApiError && me.error.status === 401) return <Login />;
   if (me.error) return <div className="p-6"><ErrorBox error={me.error} /></div>;
   if (me.data!.mustChangePassword) return <ChangePassword forced />;
+  if (me.data!.twoFactorRequired && !me.data!.twoFactor) return <TwoFactorRequired me={me.data!} />;
   return <Ctx.Provider value={me.data!}>{children}</Ctx.Provider>;
 }
 
@@ -42,6 +47,9 @@ function Login() {
   const qc = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [ticket, setTicket] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+  const [recovery, setRecovery] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
@@ -49,14 +57,53 @@ function Login() {
     setBusy(true);
     setError(null);
     try {
-      await api.post('/api/admin/auth/login', { email, password });
-      await qc.invalidateQueries();
+      if (ticket) {
+        await api.post('/api/admin/auth/login/verify', { ticket, code: code.trim() });
+        await qc.invalidateQueries();
+      } else {
+        const r = await api.post<{ secondStep?: boolean; ticket?: string }>('/api/admin/auth/login', { email, password });
+        if (r.secondStep && r.ticket) setTicket(r.ticket);
+        else await qc.invalidateQueries();
+      }
     } catch (err) {
+      // The ticket lasts 5 minutes: after that, the password again.
+      if (err instanceof ApiError && err.code === 'TICKET_EXPIRED') {
+        setTicket(null);
+        setCode('');
+      }
       setError(err);
     } finally {
       setBusy(false);
     }
   };
+  if (ticket)
+    return (
+      <Frame title="Κωδικός επαλήθευσης">
+        <form onSubmit={submit} className="space-y-4">
+          <p className="text-sm text-fg-2">
+            {recovery ? 'Γράψτε έναν από τους κωδικούς ανάκτησης που φυλάξατε.' : 'Γράψτε τον 6ψήφιο κωδικό από την εφαρμογή επαλήθευσης του κινητού σας.'}
+          </p>
+          <Field label={recovery ? 'Κωδικός ανάκτησης' : 'Κωδικός 6 ψηφίων'}>
+            <Input
+              id="login-code"
+              inputMode={recovery ? 'text' : 'numeric'}
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(recovery ? e.target.value : e.target.value.replace(/\D/g, '').slice(0, 6))}
+              required
+              autoFocus
+            />
+          </Field>
+          <ErrorBox error={error} />
+          <Button type="submit" variant="primary" className="w-full" loading={busy}>
+            Σύνδεση
+          </Button>
+          <button type="button" className="text-sm text-accent hover:underline" onClick={() => { setRecovery(!recovery); setCode(''); }}>
+            {recovery ? 'Με κωδικό από την εφαρμογή' : 'Χάσατε το κινητό; Με κωδικό ανάκτησης'}
+          </button>
+        </form>
+      </Frame>
+    );
   return (
     <Frame title="Σύνδεση στη διαχείριση">
       <form onSubmit={submit} className="space-y-4">

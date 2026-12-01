@@ -668,6 +668,19 @@ export const migrations: Migration[] = [
     ALTER TABLE emails ADD COLUMN queued_at TIMESTAMPTZ;
     `,
   },
+  {
+    version: 7,
+    name: 'two_factor',
+    sql: /* sql */ `
+    -- Two-step sign-in (lib/totp.ts): the authenticator secret (encrypted, lib/secrets.ts), when it
+    -- was turned on (NULL: off, a secret may be waiting for its first code), the last time step
+    -- used (a code works once), and the hashes of the unused recovery codes.
+    ALTER TABLE users ADD COLUMN totp_secret_enc TEXT;
+    ALTER TABLE users ADD COLUMN totp_enabled_at TIMESTAMPTZ;
+    ALTER TABLE users ADD COLUMN totp_last_step BIGINT;
+    ALTER TABLE users ADD COLUMN recovery_codes JSONB NOT NULL DEFAULT '[]';
+    `,
+  },
 ];
 
 export const latestSchemaVersion = Math.max(...migrations.map((m) => m.version));

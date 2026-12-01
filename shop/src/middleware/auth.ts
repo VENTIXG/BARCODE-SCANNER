@@ -11,8 +11,11 @@ export const SESSION_COOKIE = 'shop_session';
 export const CSRF_HEADER = 'x-shop-csrf';
 
 export interface AuthedRequest extends Request {
-  staff?: { id: number; email: string; role: Role; mustChangePassword: boolean };
+  staff?: { id: number; email: string; role: Role; mustChangePassword: boolean; twoFactor: boolean };
 }
+
+/** Roles that must use two-step sign-in when the setting asks for it. */
+export const ADMIN_ROLES: Role[] = ['SUPER_ADMIN', 'ADMIN'];
 
 export function issueToken(user: { id: number; token_version: number }) {
   // Audience 'staff': a customer's token can never open the admin (and the reverse).
@@ -35,16 +38,20 @@ export async function requireAdmin(req: AuthedRequest, _res: Response, next: Nex
     } catch {
       throw unauthorized('Session expired, sign in again', 'SESSION_EXPIRED');
     }
-    const u = await getDb().get<{ id: number; email: string; role: Role; is_active: boolean; token_version: number; must_change_password: boolean }>(
-      'SELECT id, email::text AS email, role, is_active, token_version, must_change_password FROM users WHERE id = ?',
+    const db = getDb();
+    const u = await db.get<{ id: number; email: string; role: Role; is_active: boolean; token_version: number; must_change_password: boolean; two_factor: boolean }>(
+      'SELECT id, email::text AS email, role, is_active, token_version, must_change_password, totp_enabled_at IS NOT NULL AS two_factor FROM users WHERE id = ?',
       Number(claims.sub),
     );
     if (!u || !u.is_active || u.token_version !== claims.tv) throw unauthorized('Session ended, sign in again', 'SESSION_EXPIRED');
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get(CSRF_HEADER) !== '1') throw forbidden('Missing request header');
-    req.staff = { id: u.id, email: u.email, role: u.role, mustChangePassword: u.must_change_password };
+    req.staff = { id: u.id, email: u.email, role: u.role, mustChangePassword: u.must_change_password, twoFactor: u.two_factor };
+    const own = `${req.baseUrl}${req.path}`.startsWith('/api/admin/auth/');
     // A temporary password allows nothing but choosing a new one.
-    if (u.must_change_password && !`${req.baseUrl}${req.path}`.startsWith('/api/admin/auth/'))
-      throw new HttpError(403, 'Choose a new password first', 'PASSWORD_CHANGE_REQUIRED');
+    if (u.must_change_password && !own) throw new HttpError(403, 'Choose a new password first', 'PASSWORD_CHANGE_REQUIRED');
+    // When the owner requires it, an administrator without two-step sign-in can only set it up.
+    if (!own && !u.two_factor && ADMIN_ROLES.includes(u.role) && (await db.value("SELECT value = 'true'::jsonb FROM settings WHERE key = 'twoFactorForAdmins'")))
+      throw new HttpError(403, 'Set up two-step sign-in first', 'TWO_FACTOR_REQUIRED');
     next();
   } catch (e) {
     next(e);

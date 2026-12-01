@@ -540,9 +540,28 @@ adminRouter.post('/integration/held/:id/:action', requirePermission('integration
 adminRouter.get('/users', requirePermission('users.manage'), async (_req, res) => {
   res.json({
     data: await getDb().all(
-      'SELECT id, email::text AS email, full_name, role, is_active, must_change_password, last_login_at, created_at FROM users ORDER BY id',
+      `SELECT id, email::text AS email, full_name, role, is_active, must_change_password, last_login_at, created_at,
+              totp_enabled_at IS NOT NULL AS two_factor FROM users ORDER BY id`,
     ),
   });
+});
+
+/** For a lost phone and lost recovery codes: two-step sign-in off, every session of that user ends. */
+adminRouter.post('/users/:id/reset-two-factor', requirePermission('users.manage'), async (req: AuthedRequest, res) => {
+  const uid = id(req.params.id);
+  if (uid === req.staff!.id) throw badRequest('Turn your own off in your account, with your password');
+  await getDb().tx(async (t) => {
+    const u = await t.get<{ role: string }>('SELECT role FROM users WHERE id = ? FOR UPDATE', uid);
+    if (!u) throw notFound('User not found');
+    if (u.role === 'SUPER_ADMIN' && req.staff!.role !== 'SUPER_ADMIN') throw badRequest('Only a super administrator can change this user');
+    await t.run(
+      `UPDATE users SET totp_secret_enc = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes = '[]',
+              token_version = token_version + 1, updated_at = now() WHERE id = ?`,
+      uid,
+    );
+    await audit(t, actorOf(req), 'USER.TWO_FACTOR_RESET', 'user', uid);
+  });
+  res.json({ data: { ok: true } });
 });
 
 adminRouter.post('/users', requirePermission('users.manage'), async (req: AuthedRequest, res) => {
