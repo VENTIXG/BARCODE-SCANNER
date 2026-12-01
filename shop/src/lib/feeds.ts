@@ -81,7 +81,7 @@ export async function runFeed(feedId: number, force = false) {
         const allowed = Math.floor((known * (await getSettings(t)).snapshotMaxArchivePercent) / 100);
         if (missing.length > allowed) {
           held = true;
-          await notify(t, 'FEED_HELD', `Feed "${f.name}": ${missing.length} of its products are missing (limit ${allowed}); nothing unpublished. Check the feed.`, 'feed', feedId);
+          await notify(t, 'FEED_HELD', `Feed «${f.name}»: λείπουν ${missing.length} από τα προϊόντα του (όριο ${allowed}). Δεν αποσύρθηκε κανένα· ελέγξτε το feed.`, 'feed', feedId);
         } else {
           for (const id of missing) await t.run("UPDATE products SET status = 'DRAFT', updated_at = now() WHERE id = ? AND status = 'PUBLISHED'", id);
           unpublished = missing.length;

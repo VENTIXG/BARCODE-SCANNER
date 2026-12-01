@@ -37,6 +37,23 @@ const background = setInterval(async () => {
 }, 30_000);
 background.unref();
 
+// E-mail waiting to be sent (written with the order that caused it): every few seconds.
+const { processEmailQueue } = await import('./lib/email.js');
+let mailing = false;
+const mail = setInterval(async () => {
+  if (mailing) return;
+  mailing = true;
+  try {
+    const r = await processEmailQueue(getDb());
+    if (r.failed) console.error(`[shop] ${r.failed} e-mail(s) could not be sent (see Notifications)`);
+  } catch (e) {
+    console.error('[shop] e-mail queue failed', (e as Error).message);
+  } finally {
+    mailing = false;
+  }
+}, 5_000);
+mail.unref();
+
 const stop = () => {
   server.close(() => closeDb().finally(() => process.exit(0)));
   setTimeout(() => process.exit(1), 10_000).unref();

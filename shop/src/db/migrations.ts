@@ -659,6 +659,15 @@ export const migrations: Migration[] = [
     CREATE INDEX ix_emails_pending ON emails (id) WHERE status = 'pending';
     `,
   },
+  {
+    version: 6,
+    name: 'email_queued_at',
+    sql: /* sql */ `
+    -- When a message was (last) put in the sending queue: a message sent again from the admin
+    -- gets its 48 hours from then, not from when it was first written.
+    ALTER TABLE emails ADD COLUMN queued_at TIMESTAMPTZ;
+    `,
+  },
 ];
 
 export const latestSchemaVersion = Math.max(...migrations.map((m) => m.version));

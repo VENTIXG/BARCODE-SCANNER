@@ -2,7 +2,8 @@
  * The e-shop in a real browser, with the real warehouse server and the real shop server:
  * a product made in the warehouse is edited, illustrated and published in the shop's admin,
  * bought by a customer in the storefront (cash on delivery), dispatched by the warehouse and
- * shipped by the staff. Needs `npm run build -w server`, `npm run shop:build`.
+ * shipped by the staff, with the customer's e-mails going out through a mail server set in the
+ * admin (a local one). Needs `npm run build -w server`, `npm run shop:build`.
  * SHOTS=<folder> keeps screenshots.
  */
 import { test } from 'node:test';
@@ -13,6 +14,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ROOT, apiLogin, launchBrowser, log, testServer, uiLogin, until } from './lib.mjs';
+import { fakeSmtp } from '../shop/tests/fakeSmtp.ts';
 
 const SHOP_PORT = 4731;
 const SHOP = `http://127.0.0.1:${SHOP_PORT}`;
@@ -41,6 +43,11 @@ function shopServer() {
 test('warehouse product → admin → storefront order → warehouse dispatch → shipped', async () => {
   if (shots) fs.mkdirSync(shots, { recursive: true });
   const shop = shopServer();
+  const mail = await fakeSmtp({ auth: { user: 'shop@atelier.test', pass: 'mail-pass-123' } });
+  const mailTo = async (subject, label) => {
+    await until(async () => mail.received.some((m) => m.subject === subject), label, 20000);
+    return mail.received.find((m) => m.subject === subject);
+  };
   await until(async () => (await fetch(`${SHOP}/health`).catch(() => null))?.ok, 'shop health', 30000);
   // The connection is made through the two screens below, not through the environment.
   process.env.SHOP_SYNC_INTERVAL = '2';
@@ -131,10 +138,31 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await page.getByRole('cell', { name: /Courier 1-3/ }).waitFor();
     await page.goto(`${SHOP}/admin/settings`);
     await page.getByLabel('Όνομα καταστήματος').fill('Atelier Test');
+    await page.getByLabel('E-mail καταστήματος').fill('info@atelier.test');
+    await page.getByLabel('Δημόσια διεύθυνση καταστήματος').fill(SHOP);
     await page.getByLabel('Δημόσια σελίδα').selectOption('open');
     await page.getByLabel('Όροι χρήσης').fill('Όροι χρήσης του καταστήματος.');
-    await page.getByRole('button', { name: 'Αποθήκευση' }).click();
+    await page.getByRole('button', { name: 'Αποθήκευση', exact: true }).click();
     await page.getByText('Αποθηκεύτηκε').waitFor();
+
+    // E-mail: the mail server is checked before it is saved, then a test message is sent.
+    await page.getByLabel('Διακομιστής (SMTP server)').fill('127.0.0.1');
+    await page.getByLabel('Ασφάλεια').selectOption('none');
+    await page.getByLabel('Θύρα').fill(String(mail.port));
+    await page.getByLabel('Όνομα χρήστη').fill('shop@atelier.test');
+    await page.getByLabel('Κωδικός').fill('wrong-password');
+    await page.getByLabel('Διεύθυνση αποστολέα').fill('shop@atelier.test');
+    await page.getByRole('button', { name: 'Έλεγχος σύνδεσης & αποθήκευση' }).click();
+    await page.getByText('Ο mail server δεν δέχτηκε το όνομα χρήστη ή τον κωδικό.', { exact: false }).waitFor();
+    await page.getByLabel('Κωδικός').fill('mail-pass-123');
+    await page.getByRole('button', { name: 'Έλεγχος σύνδεσης & αποθήκευση' }).click();
+    await page.getByText('Ο mail server δέχτηκε τη σύνδεση. Τα e-mail στέλνονται από τώρα.').waitFor();
+    await page.getByText('ενεργή', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Αποστολή δοκιμαστικού' }).click();
+    await page.getByText('Στάλθηκε στο info@atelier.test', { exact: false }).waitFor();
+    const testMail = await mailTo('Δοκιμαστικό μήνυμα από Atelier Test', 'test e-mail');
+    assert.deepEqual(testMail.to, ['info@atelier.test']);
+    await shot(page, '09-admin-email');
 
     // Import center: a CSV with a description for this product and a product the warehouse lacks.
     await page.goto(`${SHOP}/admin/imports`);
@@ -185,6 +213,17 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await shot(store, '05-store-order');
     log('order', number);
 
+    // The order e-mail reaches the customer within seconds; its link opens the order.
+    const received = await mailTo(`Λάβαμε την παραγγελία σας ${number}`, 'order e-mail');
+    assert.deepEqual(received.to, ['maria@example.com']);
+    assert.match(received.headers.from, /Atelier Test/);
+    const link = /https?:\/\/\S+\/order\/\S+/.exec(received.text)?.[0];
+    assert.ok(link?.startsWith(`${SHOP}/order/${number}?token=`), received.text);
+    const fromMail = await customer.newPage();
+    await fromMail.goto(link);
+    await fromMail.getByText('121,80 €').first().waitFor();
+    await fromMail.close();
+
     // ---- The warehouse makes the dispatch document by itself ----
     await until(async () => {
       const p = await (await fetch(`${wh.base}/api/products/${whId}`, { headers: { cookie } })).json();
@@ -204,6 +243,12 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await page.getByRole('dialog').getByRole('button', { name: 'Καταχώρηση' }).click();
     await page.getByText('Απεστάλη').first().waitFor();
     await shot(page, '06-admin-order');
+    const shipped = await mailTo(`Η παραγγελία ${number} στάλθηκε`, 'shipping e-mail');
+    assert.match(shipped.text, /ACS-998877/);
+    await page.goto(`${SHOP}/admin/messages`);
+    await page.getByText(`Η παραγγελία ${number} στάλθηκε`, { exact: true }).waitFor();
+    assert.equal(await page.getByText('δεν στάλθηκε', { exact: true }).count(), 0);
+    await shot(page, '10-admin-messages');
 
     // The customer sees the tracking number; the dashboard counts the stock.
     await store.reload();
@@ -216,5 +261,6 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await browser.close();
     wh.stop();
     shop.child.kill('SIGTERM');
+    await mail.close();
   }
 });

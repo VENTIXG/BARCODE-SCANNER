@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { api } from '../../lib/api';
 import { Button, Card, Field, Input, Select, Spinner, Textarea } from '../../lib/ui';
 import { PageTitle } from '../App';
+import { useCan } from '../session';
+import { EmailSettings } from './EmailSettings';
 
 interface Settings {
   publishMode: 'draft' | 'auto';
@@ -34,6 +36,7 @@ const PAGES: [string, string][] = [
 
 export function SettingsPage() {
   const qc = useQueryClient();
+  const can = useCan();
   const s = useQuery({ queryKey: ['settings'], queryFn: () => api.get<Settings>('/api/admin/settings') });
   const [f, setF] = useState<Settings | null>(null);
   useEffect(() => setF(s.data ?? null), [s.data]);
@@ -88,6 +91,7 @@ export function SettingsPage() {
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.pricesIncludeTax} onChange={(e) => set('pricesIncludeTax', e.target.checked)} /> Οι τιμές της αποθήκης περιέχουν ΦΠΑ</label>
           </div>
         </Card>
+        {can('settings.manage') && <EmailSettings storeName={s.data?.storeName ?? ''} storeEmail={s.data?.storeEmail ?? ''} />}
         <Card title="Σελίδες πληροφοριών">
           <p className="mb-3 text-xs text-muted">Το κείμενο εμφανίζεται όπως το γράφετε. Οι όροι και η πολιτική απορρήτου πρέπει να ελεγχθούν από νομικό.</p>
           <div className="space-y-4">

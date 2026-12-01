@@ -7,7 +7,7 @@ import { getDb } from '../db/index.js';
 import { notify } from '../lib/email.js';
 import { toCents } from '../lib/money.js';
 import { cancelOrder, markPaid } from '../lib/orders.js';
-import { stripeConfig, verifyStripeSignature } from '../lib/payments.js';
+import { amountText, stripeConfig, verifyStripeSignature } from '../lib/payments.js';
 
 export const paymentsRouter = Router();
 
@@ -42,7 +42,7 @@ paymentsRouter.post('/stripe/webhook', raw({ type: () => true, limit: '1mb' }), 
       if (s.amount_total !== toCents(p.amount)) {
         // Never accept a different amount as payment of the order.
         await t.run("UPDATE orders SET attention = 'PAYMENT_AMOUNT_MISMATCH' WHERE id = ?", p.order_id);
-        await notify(t, 'ORDER_ATTENTION', `Payment ${s.id}: amount ${s.amount_total} differs from ${toCents(p.amount)}`, 'order', p.order_id);
+        await notify(t, 'ORDER_ATTENTION', `Πληρωμή κάρτας ${s.id}: το ποσό ${amountText(s.amount_total ?? 0)} € διαφέρει από το σύνολο ${amountText(toCents(p.amount))} € και δεν καταχωρήθηκε`, 'order', p.order_id);
         return 'mismatch';
       }
       await t.run(

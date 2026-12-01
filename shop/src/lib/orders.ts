@@ -25,6 +25,8 @@ import { getSettings, type Settings } from './settings.js';
 import { sendEmail, notify } from './email.js';
 import { amountText } from './payments.js';
 
+const PAYMENT_NAMES: Record<string, string> = { card: 'Κάρτα', bank_transfer: 'Τραπεζική κατάθεση', cod: 'Αντικαταβολή' };
+
 export type PaymentMethod = 'card' | 'bank_transfer' | 'cod';
 
 export interface Address {
@@ -158,10 +160,10 @@ export async function placeOrder(t: Sql, input: CheckoutInput): Promise<{ orderI
   await event(t, orderId, 'CREATED', `${input.paymentMethod}, ${fromCents(q.grandTotal)} EUR`);
   if (attention) {
     await event(t, orderId, 'ATTENTION', attention);
-    await notify(t, 'ORDER_ATTENTION', `Order ${number}: ${attention}`, 'order', orderId);
+    await notify(t, 'ORDER_ATTENTION', `Παραγγελία ${number}: έγινε χωρίς πρόσφατη επικοινωνία με την αποθήκη· ελέγξτε ότι υπάρχει το απόθεμα`, 'order', orderId);
   }
   if (status === 'CONFIRMED') await queueDispatch(t, orderId);
-  await notify(t, 'NEW_ORDER', `New order ${number}: ${fromCents(q.grandTotal)} EUR (${input.paymentMethod})`, 'order', orderId);
+  await notify(t, 'NEW_ORDER', `Νέα παραγγελία ${number}: ${amountText(q.grandTotal)} € (${PAYMENT_NAMES[input.paymentMethod]})`, 'order', orderId);
   const extra =
     input.paymentMethod === 'bank_transfer'
       ? `Στοιχεία κατάθεσης:\n${settings.bankDetails}\nΑιτιολογία: ${number}\nΤο απόθεμα κρατείται για ${settings.bankTransferHours} ώρες.`
@@ -171,7 +173,7 @@ export async function placeOrder(t: Sql, input: CheckoutInput): Promise<{ orderI
   await sendEmail(t, input.email, 'order_received', {
     number,
     total: amountText(q.grandTotal),
-    payment: { card: 'Κάρτα', bank_transfer: 'Τραπεζική κατάθεση', cod: 'Αντικαταβολή' }[input.paymentMethod],
+    payment: PAYMENT_NAMES[input.paymentMethod],
     extra,
     link: `/order/${number}?token=${accessToken}`,
   });
@@ -212,7 +214,7 @@ export async function markPaid(t: Sql, orderId: number, source: string, userId?:
     // Paid after the hold expired: money taken, stock released. A person decides (refund or re-reserve).
     await t.run("UPDATE orders SET payment_status = 'paid', paid_at = now(), attention = 'PAID_AFTER_CANCEL: refund or re-create the order', updated_at = now() WHERE id = ?", orderId);
     await event(t, orderId, 'PAID_AFTER_CANCEL', source, userId);
-    await notify(t, 'ORDER_ATTENTION', `Order ${o.number} was paid after it was cancelled: refund or re-create`, 'order', orderId);
+    await notify(t, 'ORDER_ATTENTION', `Η παραγγελία ${o.number} πληρώθηκε αφού είχε ακυρωθεί: επιστρέψτε τα χρήματα ή φτιάξτε την ξανά`, 'order', orderId);
     return { already: false };
   }
   await t.run(
@@ -268,7 +270,7 @@ export async function cancelOrder(t: Sql, orderId: number, reason: string, userI
   await event(t, orderId, 'CANCELLED', reason, userId);
   if (o.payment_status === 'paid') {
     await t.run("UPDATE orders SET attention = 'CANCELLED_PAID: refund the customer' WHERE id = ?", orderId);
-    await notify(t, 'ORDER_ATTENTION', `Order ${o.number} was cancelled after payment: refund it`, 'order', orderId);
+    await notify(t, 'ORDER_ATTENTION', `Η παραγγελία ${o.number} ακυρώθηκε ενώ είχε πληρωθεί: επιστρέψτε τα χρήματα`, 'order', orderId);
   }
   if (notifyCustomer) await sendEmail(t, o.email, 'order_cancelled', { number: o.number, reason });
 }
@@ -337,7 +339,7 @@ export async function acknowledgeCommitment(t: Sql, id: number, result: { status
     // E.g. the warehouse does not have the stock after all: a person decides.
     await t.run('UPDATE orders SET attention = ?, updated_at = now() WHERE id = ?', `WAREHOUSE_REFUSED: ${result.message ?? 'no reason given'}`, c.order_id);
     await event(t, c.order_id, 'STOCK_COMMIT_FAILED', result.message ?? undefined);
-    await notify(t, 'ORDER_ATTENTION', `Order ${number}: the warehouse refused the ${c.kind}: ${result.message ?? ''}`, 'order', c.order_id);
+    await notify(t, 'ORDER_ATTENTION', `Παραγγελία ${number}: η αποθήκη δεν δέχτηκε ${c.kind === 'dispatch' ? 'την έξοδο' : 'την επιστροφή'} του αποθέματος${result.message ? ` (${result.message})` : ''}`, 'order', c.order_id);
   }
   return { status: result.status, already: false };
 }

@@ -1,16 +1,19 @@
 /**
  * Admin: orders, refunds, returns, shipping methods, tax rates, discount codes, customers,
- * e-mails (captured) and notifications. Permissions checked on every route.
+ * e-mail (the mail server, the messages and their sending) and notifications. Permissions
+ * checked on every route.
  */
 import { Router } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
 import { audit } from '../lib/audit.js';
-import { sendEmail } from '../lib/email.js';
+import { emailQueueStatus, resetQueuePause, sendEmail, sendTestEmail } from '../lib/email.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { fromCents, normDecimal, toCents } from '../lib/money.js';
 import { cancelOrder, lockOrder, markPaid, queueReturn } from '../lib/orders.js';
 import { refundCard } from '../lib/payments.js';
+import { candidate, mailConfig, mailSettingsView, removeMailSettings, saveMailSettings, smtpFromEnvironment, smtpSchema, verifyMailServer } from '../lib/mailer.js';
+import { publicBase } from '../lib/publicUrl.js';
 import { actorOf, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 
 export const commerceRouter = Router();
@@ -330,9 +333,82 @@ commerceRouter.get('/customers', requirePermission('customers.view'), async (req
   });
 });
 
+// ---- E-mail ---------------------------------------------------------------------------------
+
 commerceRouter.get('/emails', requirePermission('settings.manage'), async (req, res) => {
-  const q = page.parse(req.query);
-  res.json({ data: await getDb().all('SELECT id, to_address, subject, body, template, status, error, created_at FROM emails ORDER BY id DESC LIMIT ? OFFSET ?', q.pageSize, (q.page - 1) * q.pageSize) });
+  const q = page.extend({ status: z.enum(['captured', 'pending', 'sent', 'failed']).optional() }).parse(req.query);
+  res.json({
+    data: await getDb().all(
+      `SELECT id, to_address, subject, body, template, status, error, attempts, next_attempt_at, sent_at, created_at
+         FROM emails WHERE (?::text IS NULL OR status = ?) ORDER BY id DESC LIMIT ? OFFSET ?`,
+      q.status ?? null, q.status ?? null, q.pageSize, (q.page - 1) * q.pageSize,
+    ),
+  });
+});
+
+/** A message that failed, or was only kept while no mail server was set, goes into the queue again. */
+commerceRouter.post('/emails/:id/send', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
+  const emailId = id(req.params.id);
+  await getDb().tx(async (t) => {
+    if (!(await mailConfig(t))) throw badRequest('Set the mail server first (Settings → E-mail)', 'SMTP_NOT_SET');
+    const r = await t.run(
+      "UPDATE emails SET status = 'pending', attempts = 0, error = NULL, next_attempt_at = NULL, queued_at = now() WHERE id = ? AND status IN ('failed', 'captured')",
+      emailId,
+    );
+    if (!r.changes) throw conflict('This message is already sent or waiting to be sent', 'EMAIL_NOT_RESENDABLE');
+    await audit(t, actorOf(req), 'EMAIL.RESEND', 'email', String(emailId));
+  });
+  resetQueuePause();
+  res.status(202).json({ data: { ok: true } });
+});
+
+async function mailStatus(t: import('../db/sql.js').Sql) {
+  return { ...(await mailSettingsView(t)), publicUrl: await publicBase(t), queue: await emailQueueStatus(t) };
+}
+
+commerceRouter.get('/email-settings', requirePermission('settings.manage'), async (_req, res) => {
+  res.json({ data: await mailStatus(getDb()) });
+});
+
+const mailBody = smtpSchema.extend({ password: z.string().max(500).nullish() });
+
+/** Saved only after the server accepted the connection and the sign-in. The password is never sent back. */
+commerceRouter.put('/email-settings', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
+  if (smtpFromEnvironment()) throw conflict('The mail server is set by the server environment (SHOP_SMTP_*)', 'SMTP_FROM_ENVIRONMENT');
+  const { password, ...settings } = mailBody.parse(req.body);
+  const db = getDb();
+  if (!(await publicBase(db))) throw badRequest("Set the shop's public address first (Settings → Store): links in e-mails need it", 'NO_PUBLIC_URL');
+  const c = await candidate(db, settings, password);
+  await verifyMailServer(c);
+  const data = await db.tx(async (t) => {
+    await saveMailSettings(t, settings, password);
+    // Messages kept while no server was set stay as they are; new ones are sent from now on.
+    await audit(t, actorOf(req), 'SETTINGS.EMAIL', 'settings', 'smtp', { ...settings, password: password ? 'changed' : 'kept' });
+    return mailStatus(t);
+  });
+  resetQueuePause();
+  res.json({ data });
+});
+
+commerceRouter.delete('/email-settings', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
+  if (smtpFromEnvironment()) throw conflict('The mail server is set by the server environment (SHOP_SMTP_*)', 'SMTP_FROM_ENVIRONMENT');
+  const data = await getDb().tx(async (t) => {
+    await removeMailSettings(t);
+    await audit(t, actorOf(req), 'SETTINGS.EMAIL_REMOVED', 'settings', 'smtp');
+    return mailStatus(t);
+  });
+  res.json({ data });
+});
+
+/** Sends a test message now with the saved server (not through the queue) and says what happened. */
+commerceRouter.post('/email-settings/test', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
+  const { to } = z.object({ to: z.email().max(200) }).strict().parse(req.body);
+  const db = getDb();
+  const c = await mailConfig(db);
+  if (!c) throw badRequest('Set the mail server first', 'SMTP_NOT_SET');
+  await sendTestEmail(db, c, to);
+  resetQueuePause();
+  res.json({ data: { ok: true } });
 });
 
 commerceRouter.get('/notifications', requirePermission('dashboard.view'), async (req, res) => {

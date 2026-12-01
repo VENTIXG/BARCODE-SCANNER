@@ -43,6 +43,30 @@ interface Order {
 
 const STOCK: Record<string, string> = { reserved: 'Δεσμευμένο', committing: 'Στην αποθήκη για εξαγωγή', committed: 'Βγήκε από την αποθήκη', released: 'Αποδεσμεύτηκε', returned: 'Επέστρεψε στην αποθήκη' };
 
+/** Why an order needs a person (the server stores a code and an English note), in Greek. */
+function attentionText(a: string) {
+  const i = a.indexOf(':');
+  const code = i > 0 ? a.slice(0, i) : a;
+  const detail = i > 0 ? a.slice(i + 1).trim() : '';
+  switch (code) {
+    case 'STOCK_UNCONFIRMED': {
+      const since = /since (.+)$/.exec(detail)?.[1];
+      const last = since && since !== 'never' ? when(since) : 'ποτέ';
+      return `Η παραγγελία έγινε χωρίς πρόσφατη επικοινωνία με την αποθήκη (τελευταία: ${last}). Ελέγξτε ότι υπάρχει το απόθεμα.`;
+    }
+    case 'PAID_AFTER_CANCEL':
+      return 'Πληρώθηκε αφού είχε ακυρωθεί: επιστρέψτε τα χρήματα ή φτιάξτε ξανά την παραγγελία.';
+    case 'CANCELLED_PAID':
+      return 'Ακυρώθηκε ενώ είχε πληρωθεί: επιστρέψτε τα χρήματα στον πελάτη.';
+    case 'WAREHOUSE_REFUSED':
+      return `Η αποθήκη δεν δέχτηκε την κίνηση του αποθέματος${detail && detail !== 'no reason given' ? ` (${detail})` : ''}. Ελέγξτε το απόθεμα στην αποθήκη.`;
+    case 'PAYMENT_AMOUNT_MISMATCH':
+      return 'Το ποσό που πληρώθηκε με κάρτα διαφέρει από το σύνολο της παραγγελίας και δεν καταχωρήθηκε ως πληρωμή. Ελέγξτε το στο Stripe.';
+    default:
+      return a;
+  }
+}
+
 export function OrderDetail() {
   const id = Number(useParams().id);
   const can = useCan();
@@ -96,7 +120,7 @@ export function OrderDetail() {
       {d.attention && (
         <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-bad/30 bg-bad-soft p-4 text-sm text-bad">
           <AlertTriangle className="size-5" />
-          <span className="flex-1">{d.attention}</span>
+          <span className="flex-1">{attentionText(d.attention)}</span>
           {manage && <Button size="sm" onClick={() => act.mutate({ path: 'clear-attention' })}>Το είδα</Button>}
         </div>
       )}
