@@ -1,0 +1,13 @@
+# HTTPS in front of the e-shop (docker-compose.shop.yml, profile "https"). Caddy gets and renews
+# the certificate (Let's Encrypt) by itself: SHOP_DOMAIN must point (DNS A record) to this server
+# and ports 80 and 443 must be open.
+{$SHOP_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy shop:4100
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}

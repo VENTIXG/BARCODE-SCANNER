@@ -1,9 +1,18 @@
-# E-shop backend with its own PostgreSQL (development and staging).
-#   cp shop/.env.example shop/.env   -> fill in SHOP_JWT_SECRET, WAREHOUSE_KEYS, SHOP_ADMIN_*, SHOP_DB_PASSWORD
-#   docker compose -f docker-compose.shop.yml --env-file shop/.env up -d --build
-# Production: put it behind HTTPS (deploy/server/caddy has the pattern) and never publish the
-# database port. The warehouse reaches the shop over HTTPS only.
+# The e-shop: the shop server and its own PostgreSQL, optionally with HTTPS (Caddy).
+#
+#   cp shop/.env.example shop/.env     # fill in SHOP_DB_PASSWORD, SHOP_JWT_SECRET, SHOP_ADMIN_*, SHOP_PUBLIC_URL
+#   docker compose -f docker-compose.shop.yml --env-file shop/.env up -d --build                    # on 127.0.0.1:4100
+#   docker compose -f docker-compose.shop.yml --env-file shop/.env --profile https up -d --build    # + HTTPS for SHOP_DOMAIN
+#
+# The database port is never published. Daily backups go to the shop-data volume
+# (/data/backups); docs/shop/DEPLOYMENT.md has the commands to copy and restore them.
 name: warehouse-shop
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 services:
   shop-db:
@@ -20,25 +29,51 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+    logging: *logging
 
   shop:
     build:
       context: .
       dockerfile: shop/Dockerfile
-    image: warehouse-shop:dev
+    image: warehouse-shop:local
     restart: unless-stopped
     depends_on:
       shop-db:
         condition: service_healthy
+    env_file:
+      - path: shop/.env
+        required: false
     environment:
       SHOP_DATABASE_URL: postgres://shop:${SHOP_DB_PASSWORD}@shop-db:5432/shop
       SHOP_JWT_SECRET: ${SHOP_JWT_SECRET:?Set SHOP_JWT_SECRET (at least 32 characters)}
-      WAREHOUSE_KEYS: ${WAREHOUSE_KEYS:?Set WAREHOUSE_KEYS (npm run create-admin -w shop -- key)}
-      SHOP_ADMIN_EMAIL: ${SHOP_ADMIN_EMAIL:-}
-      SHOP_ADMIN_PASSWORD: ${SHOP_ADMIN_PASSWORD:-}
-      SHOP_STORE_ORIGINS: ${SHOP_STORE_ORIGINS:-}
+      SHOP_PORT: "4100"
+    volumes:
+      - shop-data:/data
     ports:
       - "127.0.0.1:${SHOP_PORT:-4100}:4100"
+    logging: *logging
+
+  caddy:
+    image: caddy:2
+    profiles: ["https"]
+    restart: unless-stopped
+    depends_on:
+      - shop
+    environment:
+      # The shop's domain (DNS pointing here); SHOP_PUBLIC_URL should be https:// + this.
+      SHOP_DOMAIN: ${SHOP_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/shop/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
 
 volumes:
   shop-db:
+  shop-data:
+  caddy-data:
+  caddy-config:

@@ -3,8 +3,9 @@ name: CI
 # Pull requests, and every push through the Release workflow (which calls this first):
 # types, unit/API tests on the built-in PostgreSQL and on a PostgreSQL server (with an
 # S3-compatible server for cloud backups), production build, browser tests (two PCs, typing
-# in every form), the desktop app under a virtual display, and the whole server life cycle
-# (install, update, rollback, update from the published 1.2.0) with Docker.
+# in every form, the e-shop), the desktop app under a virtual display, the whole server life
+# cycle (install, update, rollback, update from the published 1.2.0) with Docker, and the
+# e-shop's Docker setup (PostgreSQL, backups and restore, HTTPS).
 on:
   pull_request:
   workflow_call:
@@ -87,3 +88,12 @@ jobs:
 
       - name: Install, update, broken update with rollback, backup, restore, update from 1.2.0 (real Docker)
         run: sudo -E env "PATH=$PATH" deploy/test/lifecycle.sh
+
+  shop-docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: E-shop in Docker (build, PostgreSQL, backups and restore, recreate, HTTPS with Caddy)
+        run: deploy/test/shop-docker.sh
