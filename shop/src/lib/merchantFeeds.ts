@@ -62,17 +62,17 @@ export function xmlText(v: unknown): string {
     .replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!);
 }
 
-/** Plain text: no HTML (Skroutz refuses it), whitespace collapsed, cut at a word. */
+const ENTITIES: Record<string, string> = { nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'" };
+
+/**
+ * Plain text: no HTML (Skroutz refuses it), entities decoded in one pass (so "&amp;lt;" stays
+ * the text "&lt;"), whitespace collapsed, cut at a word. The result is escaped again for XML.
+ */
 export function plainText(v: string | null | undefined, max: number): string {
   const text = String(v ?? '')
-    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<(script|style)[^>]*>[\s\S]*?<\/\1\s*>/gi, ' ')
     .replace(/<[^>]*>/g, ' ')
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
+    .replace(/&(nbsp|amp|lt|gt|quot|apos|#39);/gi, (m, e: string) => ENTITIES[e.toLowerCase()] ?? m)
     .replace(/\s+/g, ' ')
     .trim();
   if (text.length <= max) return text;

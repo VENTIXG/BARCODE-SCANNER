@@ -76,6 +76,9 @@ describe('helpers', () => {
     expect(xmlText('\uD800lone')).toBe('lone');
     expect(xmlText('😀')).toBe('😀');
     expect(plainText('<p>Γεια <b>σου</b></p><script>alert(1)</script>&amp; &nbsp;τέλος', 100)).toBe('Γεια σου & τέλος');
+    expect(plainText('<SCRIPT type="x">bad()</SCRIPT >ok', 100)).toBe('ok');
+    // Decoded once: an escaped entity stays text.
+    expect(plainText('5 &amp;lt; 6 &AMP; 7 &unknown;', 100)).toBe('5 &lt; 6 & 7 &unknown;');
     const long = plainText('λέξη '.repeat(100), 50);
     expect(long.length).toBeLessThanOrEqual(50);
     expect(long.endsWith('…')).toBe(true);
@@ -125,7 +128,7 @@ describe('the feeds', () => {
     expect(field(bag, 'quantity')).toBe('4');
     expect(field(bag, 'description')).toBe('Από γνήσιο δέρμα.');
     // Never purchase prices, suppliers, scripts or HTML.
-    expect(xml).not.toMatch(/12\.50|BRANDBQ|SECRET|<script|<b>|<p>|wholesale/);
+    expect(xml).not.toMatch(/12\.50|BRANDBQ|SECRET|<script|<b>|<p>|wholesale/i);
     // No valid EAN: the element is left out rather than sent empty (an integer in their schema).
     expect(xml).not.toContain('<ean></ean>');
     const tee = products[1];
