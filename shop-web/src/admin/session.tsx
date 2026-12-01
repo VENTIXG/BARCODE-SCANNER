@@ -1,0 +1,119 @@
+import { createContext, useContext, useState, type FormEvent, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, ApiError } from '../lib/api';
+import { Button, ErrorBox, Field, Input, Spinner } from '../lib/ui';
+
+export interface Me {
+  id: number;
+  email: string;
+  role: string;
+  mustChangePassword: boolean;
+  permissions: string[];
+}
+
+const Ctx = createContext<Me | null>(null);
+export const useMe = () => useContext(Ctx)!;
+export const useCan = () => {
+  const me = useMe();
+  return (p: string) => me.permissions.includes(p);
+};
+
+export function SessionGate({ children }: { children: ReactNode }) {
+  const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/api/admin/auth/me'), retry: false });
+  if (me.isLoading) return <Spinner />;
+  if (me.error instanceof ApiError && me.error.status === 401) return <Login />;
+  if (me.error) return <div className="p-6"><ErrorBox error={me.error} /></div>;
+  if (me.data!.mustChangePassword) return <ChangePassword forced />;
+  return <Ctx.Provider value={me.data!}>{children}</Ctx.Provider>;
+}
+
+function Frame({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center p-4">
+      <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 shadow-sm">
+        <h1 className="mb-5 text-lg font-semibold">{title}</h1>
+        {children}
+      </div>
+    </main>
+  );
+}
+
+function Login() {
+  const qc = useQueryClient();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post('/api/admin/auth/login', { email, password });
+      await qc.invalidateQueries();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Frame title="Σύνδεση στη διαχείριση">
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="E-mail">
+          <Input type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
+        </Field>
+        <Field label="Κωδικός">
+          <Input type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </Field>
+        <ErrorBox error={error} />
+        <Button type="submit" variant="primary" className="w-full" loading={busy}>
+          Σύνδεση
+        </Button>
+      </form>
+    </Frame>
+  );
+}
+
+export function ChangePassword({ forced, onDone }: { forced?: boolean; onDone?: () => void }) {
+  const qc = useQueryClient();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [again, setAgain] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const [busy, setBusy] = useState(false);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (next !== again) return setError(new Error('Οι δύο νέοι κωδικοί διαφέρουν'));
+    setBusy(true);
+    setError(null);
+    try {
+      await api.post('/api/admin/auth/change-password', { currentPassword: current, newPassword: next });
+      await qc.invalidateQueries({ queryKey: ['me'] });
+      onDone?.();
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const form = (
+    <form onSubmit={submit} className="space-y-4">
+      {forced && <p className="text-sm text-fg-2">Ο κωδικός σας είναι προσωρινός. Επιλέξτε δικό σας για να συνεχίσετε.</p>}
+      <Field label="Τρέχων κωδικός">
+        <Input type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+      </Field>
+      <Field label="Νέος κωδικός" hint="Τουλάχιστον 10 χαρακτήρες, γράμματα και αριθμοί">
+        <Input type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
+      </Field>
+      <Field label="Νέος κωδικός ξανά">
+        <Input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} required />
+      </Field>
+      <ErrorBox error={error} />
+      <Button type="submit" variant="primary" className="w-full" loading={busy}>
+        Αλλαγή κωδικού
+      </Button>
+    </form>
+  );
+  return forced ? <Frame title="Νέος κωδικός">{form}</Frame> : form;
+}

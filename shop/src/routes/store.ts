@@ -54,5 +54,5 @@ storeRouter.get('/brands', async (_req, res) => {
 
 storeRouter.get('/settings', async (_req, res) => {
   const s = await getSettings(getDb());
-  res.json({ data: { storeMode: s.storeMode, currency: 'EUR', locale: 'el-GR' } });
+  res.json({ data: { storeMode: s.storeMode, storeName: s.storeName, storeEmail: s.storeEmail, pages: s.pages, currency: 'EUR', locale: 'el-GR' } });
 });

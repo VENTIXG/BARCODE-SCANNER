@@ -10,6 +10,7 @@ import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { integrationRouter } from './routes/integration.js';
 import { storeRouter } from './routes/store.js';
+import { mountWeb } from './web.js';
 import { shopperRouter } from './routes/shopper.js';
 import { paymentsRouter } from './routes/payments.js';
 import { commerceRouter } from './routes/adminCommerce.js';
@@ -82,6 +83,8 @@ export function createApp() {
     next();
   }, adminRouter, commerceRouter);
 
+  app.use('/api', notFoundHandler);
+  mountWeb(app);
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;

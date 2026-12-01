@@ -1,4 +1,5 @@
-# E-shop backend image (API for the admin, the storefront and the warehouse integration).
+# E-shop image: the API (admin, storefront, warehouse integration) and the web pages
+# (shop-web: /admin and the storefront).
 # Build from the repository root:  docker build -f shop/Dockerfile -t warehouse-shop:dev .
 # The image contains no secrets; configuration comes from the environment (shop/.env.example).
 FROM node:22-bookworm-slim AS build
@@ -7,9 +8,11 @@ COPY package.json package-lock.json .npmrc ./
 COPY server/package.json server/
 COPY client/package.json client/
 COPY shop/package.json shop/
+COPY shop-web/package.json shop-web/
 RUN npm ci --ignore-scripts
 COPY shop shop
-RUN npm run build -w shop
+COPY shop-web shop-web
+RUN npm run build -w shop-web && npm run build -w shop
 
 FROM node:22-bookworm-slim AS deps
 WORKDIR /app
@@ -17,6 +20,7 @@ COPY package.json package-lock.json .npmrc ./
 COPY server/package.json server/
 COPY client/package.json client/
 COPY shop/package.json shop/
+COPY shop-web/package.json shop-web/
 RUN npm ci --omit=dev --ignore-scripts -w shop \
   && find node_modules/@electric-sql/pglite/dist \( -name '*.map' -o \( -name '*.tar.gz' ! -name citext.tar.gz \) \) -delete
 
@@ -26,6 +30,7 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/shop/package.json ./shop/package.json
 COPY --from=build /app/shop/dist ./shop/dist
+COPY --from=build /app/shop-web/dist ./shop-web/dist
 USER node
 EXPOSE 4100
 HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \

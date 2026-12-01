@@ -58,7 +58,7 @@ jobs:
         run: npm test
 
       - name: Build
-        run: npm run build
+        run: npm run build && npm run shop:build
 
       - name: Browser for end-to-end tests
         run: npx playwright install --with-deps chromium

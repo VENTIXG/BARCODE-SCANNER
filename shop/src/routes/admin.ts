@@ -62,7 +62,15 @@ adminRouter.get('/dashboard', requirePermission('dashboard.view'), async (req: A
   );
   // Stock value at purchase price only for roles that may see purchase prices.
   if (!can(req.staff!.role, 'prices.purchase.view')) delete counts!.purchase_value;
-  res.json({ data: { ...counts, sync, recentMovements: movements, orders: null, revenue: null, note: 'Orders and revenue: not built yet' } });
+  const orders = await db.get<Record<string, unknown>>(
+    `SELECT COUNT(*) FILTER (WHERE status IN ('PENDING','AWAITING_PAYMENT','CONFIRMED','PROCESSING')) AS open,
+            COUNT(*) FILTER (WHERE attention IS NOT NULL AND status NOT IN ('CANCELLED','REFUNDED')) AS attention,
+            COUNT(*) FILTER (WHERE created_at > date_trunc('day', now())) AS today,
+            SUM(grand_total - refunded_total) FILTER (WHERE paid_at > now() - interval '30 days')::numeric(14,2)::text AS revenue_30d
+       FROM orders`,
+  );
+  if (!can(req.staff!.role, 'reports.financial')) delete orders!.revenue_30d;
+  res.json({ data: { ...counts, sync, recentMovements: movements, orders } });
 });
 
 // ---- Products ---------------------------------------------------------------------------------
@@ -307,6 +315,14 @@ adminRouter.post(
     res.status(201).json({ data: { id: imageId, url: `/media/${imageId}`, contentType: type } });
   },
 );
+
+/** The image itself, for staff (also of drafts, unlike the public /media). */
+adminRouter.get('/images/:imageId/file', requirePermission('products.view'), async (req, res) => {
+  const img = await getDb().get<{ content_type: string; data: Uint8Array }>('SELECT content_type, data FROM product_images WHERE id = ?', id(req.params.imageId));
+  if (!img) throw notFound('Image not found');
+  res.set({ 'Content-Type': img.content_type, 'Cache-Control': 'private, max-age=86400', 'X-Content-Type-Options': 'nosniff' });
+  res.send(Buffer.from(img.data));
+});
 
 adminRouter.get('/products/:id/images', requirePermission('products.view'), async (req, res) => {
   res.json({ data: await getDb().all('SELECT id, sort, is_main, alt, content_type, bytes, created_at FROM product_images WHERE product_id = ? ORDER BY sort, id', id(req.params.id)) });
