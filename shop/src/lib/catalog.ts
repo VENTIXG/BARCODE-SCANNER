@@ -47,9 +47,10 @@ function searchClause(q: string | undefined, params: Record<string, unknown>) {
   params.q = likeEscape(q.trim());
   params.qExact = q.trim();
   return {
-    where: ` AND (p.search_text LIKE '%' || shop_norm(@q) || '%' OR shop_compact(p.sku::text) = shop_compact(@qExact) OR p.barcode = @qExact)`,
-    rank: `(CASE WHEN shop_compact(p.sku::text) = shop_compact(@qExact) OR p.barcode = @qExact THEN 3
-                 WHEN shop_norm(COALESCE(p.title, p.wh_name)) LIKE shop_norm(@q) || '%' THEN 2 ELSE 1 END)`,
+    // sku_key and title_key are stored (migration 11): folding them for every row was most of a search's time.
+    where: ` AND (p.search_text LIKE '%' || shop_norm(@q) || '%' OR p.sku_key = shop_compact(@qExact) OR p.barcode = @qExact)`,
+    rank: `(CASE WHEN p.sku_key = shop_compact(@qExact) OR p.barcode = @qExact THEN 3
+                 WHEN p.title_key LIKE shop_norm(@q) || '%' THEN 2 ELSE 1 END)`,
   };
 }
 

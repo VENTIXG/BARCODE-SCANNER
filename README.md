@@ -106,6 +106,8 @@ npm run test:server-lifecycle  # Docker: install.sh, update, broken update with 
 deploy/test/shop-docker.sh     # the e-shop in Docker: PostgreSQL, backups and restore, HTTPS (Caddy);
                                # ZAP=1 also scans it with OWASP ZAP (any failure fails)
 npx tsx e2e/perf.mts 10000     # performance: 10,000-product import/export, search, scans, a crash during an import
+npm run shop:build && TEST_DATABASE_URL=postgres://... npx tsx e2e/load.mts 100 60 5000
+                               # e-shop load: 100 shoppers for 60 s (browse, search, cart, checkout), the last units
 ```
 
 CI runs all of them (`.github/workflows/ci.yml`); the Windows auto-update test runs in `release.yml`.

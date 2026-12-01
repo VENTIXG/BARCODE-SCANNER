@@ -111,7 +111,10 @@ The external pieces are listed as BLOCKED below.
 - [x] Tests on the built-in PostgreSQL and on a PostgreSQL server; a real-browser test; CI
   runs them all.
 - [x] 50,000-product measurement on PostgreSQL 16, with two bottlenecks found and fixed: PASS (see the test report).
-- [ ] 100,000 products and concurrent-user load: NOT TESTED.
+- [x] Concurrent shoppers (`e2e/load.mts`): 100 shoppers browsing, searching, adding to carts
+  and checking out on PostgreSQL, 0 errors, 358 requests per second on 4 shared cores, the last
+  units never oversold; a slow search found and fixed (150× faster): PASS.
+- [ ] 100,000 products: NOT TESTED (50,000 measured).
 - [x] Automated shop backups: PASS (1.6.0).
   - Daily, with retention; made now and downloaded in the admin.
   - Restore from the server's command line, all or nothing, after a safety backup.

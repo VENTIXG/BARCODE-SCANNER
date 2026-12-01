@@ -103,6 +103,43 @@ database in 544–651 ms.
    the test. Result: 0 failures, 59 checks passed, 3 informational warnings (a comment in the
    bundled JavaScript, inline styles allowed by the CSP, "modern web application").
 
+## Load: many shoppers at once (`e2e/load.mts`)
+
+**Setup:** the built shop in production mode on PostgreSQL 16, 5,000 products, on one machine
+with 4 cores. The load generator, the shop and PostgreSQL share those cores. Every shopper has
+its own address (X-Forwarded-For, as behind Caddy) and cookies, so the per-address limits apply
+as for real people. Each shopper loops for 60 seconds with a pause of 50-200 ms between steps:
+- the catalog list;
+- a search, 40% of the time;
+- a product page;
+- adding to the cart and viewing it, half the time;
+- checking out with cash on delivery, 15% of the time.
+
+**Found and fixed:** a search took 221 ms on its own, because the code and title were folded
+for every product on every search. Under load, searches held the database connections and
+everything waited behind them. The folded code and title are now stored (migration 11).
+
+| 100 shoppers, 60 s | Before the fix | After |
+|---|---:|---:|
+| A search on its own | 221 ms | 15 ms |
+| Requests per second | 162 | 358 |
+| Orders placed | 347 | 812 |
+| List p50 / p95 | 266 / 834 ms | 127 / 213 ms |
+| Search p50 / p95 | 302 / 1,517 ms | 120 / 206 ms |
+| Product page p50 / p95 | 305 / 1,198 ms | 155 / 253 ms |
+| Cart p50 / p95 | 560 / 1,832 ms | 237 / 477 ms |
+| Checkout p50 / p95 | 187 / 354 ms | 137 / 208 ms |
+| Errors | 0 | 0 |
+| Server memory (most) | 252 MB | 251 MB |
+
+After the fix, the shop's process is idle about half the time: the 4 shared cores are the
+limit. A pool of 20 database connections instead of 10 gave 5% more (375 per second): reads were
+faster, writes slower. The default stays 10.
+
+**The last units, at the same moment:** 40 shoppers buy one of a product with 10 left. Result:
+exactly 10 orders, and 30 shoppers told the stock ran out. Stock 10, reserved 10. This was
+checked in every run.
+
 ## Performance: 50,000 products
 
 **Setup:** PostgreSQL 16 server on the same machine (4 cores, 15 GB RAM). The products were
@@ -138,4 +175,6 @@ speed at 50,000 products was not measured.
   (sign-in, refusals, outages).
 - A public deployment with a real domain and certificate. HTTPS is tested with Caddy's local
   certificate for `localhost`.
-- Load at 100,000 products (50,000 measured above). No concurrent-users load test.
+- Load at 100,000 products (50,000 measured above). The concurrent-shopper load test ran with
+  5,000 products on one 4-core machine, with the load generator on the same machine. A server
+  of its own would give higher numbers.

@@ -131,7 +131,7 @@ importsRouter.get('/imports/:id/issues.csv', requirePermission('import.run'), as
 const STAGED = `SELECT s.id, s.sku, s.barcode, s.name, s.quantity::text AS quantity, s.purchase_price::text AS purchase_price,
                        s.selling_price::text AS selling_price, s.source, s.created_at
                   FROM staged_products s
-                 WHERE s.dismissed_at IS NULL AND NOT EXISTS (SELECT 1 FROM products p WHERE shop_compact(p.sku::text) = shop_compact(s.sku))
+                 WHERE s.dismissed_at IS NULL AND NOT EXISTS (SELECT 1 FROM products p WHERE p.sku_key = shop_compact(s.sku))
                  ORDER BY s.id`;
 
 importsRouter.get('/staged', requirePermission('import.run'), async (_req, res) => {
