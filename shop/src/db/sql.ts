@@ -400,8 +400,9 @@ class PgliteDatabase extends Handle implements Database {
 export async function openPglite(dataDir?: string): Promise<Database> {
   const { PGlite, types } = await import('@electric-sql/pglite');
   const { citext } = await import('@electric-sql/pglite/contrib/citext');
+  const { pg_trgm } = await import('@electric-sql/pglite/contrib/pg_trgm');
   const pg = await PGlite.create(dataDir ?? 'memory://', {
-    extensions: { citext },
+    extensions: { citext, pg_trgm },
     parsers: {
       [types.INT8]: (v: string) => Number(v),
       [types.NUMERIC]: (v: string) => v,

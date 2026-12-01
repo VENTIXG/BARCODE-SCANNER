@@ -200,6 +200,7 @@ async function upsertProduct(t: Sql, s: ProductState, ver: string, eventId: stri
   const existing = await lockProduct(t, s.externalId);
   const fields = {
     parent_id: parentId,
+    wh_parent_external_id: s.parentExternalId ?? null,
     sku: s.sku,
     barcode: s.barcode?.trim() || null,
     wh_name: s.name,
@@ -217,9 +218,9 @@ async function upsertProduct(t: Sql, s: ProductState, ver: string, eventId: stri
     const status = settings.publishMode === 'auto' && publishable ? 'PUBLISHED' : 'DRAFT';
     const slug = await uniqueSlug(t, 'products', `${s.name} ${s.sku}`);
     const id = (await t.value<number>(
-      `INSERT INTO products (external_id, parent_id, sku, barcode, wh_name, wh_description, wh_category, wh_supplier, wh_unit, wh_size, wh_status,
+      `INSERT INTO products (external_id, parent_id, wh_parent_external_id, sku, barcode, wh_name, wh_description, wh_category, wh_supplier, wh_unit, wh_size, wh_status,
                              purchase_price, wh_selling_price, source_version, last_synced_at, slug, status)
-       VALUES (@external_id, @parent_id, @sku, @barcode, @wh_name, @wh_description, @wh_category, @wh_supplier, @wh_unit, @wh_size, @wh_status,
+       VALUES (@external_id, @parent_id, @wh_parent_external_id, @sku, @barcode, @wh_name, @wh_description, @wh_category, @wh_supplier, @wh_unit, @wh_size, @wh_status,
                @purchase, @selling, @version, now(), @slug, @status)
        RETURNING id`,
       { external_id: s.externalId, ...fields, purchase, selling, version: ver, slug, status },
@@ -227,18 +228,13 @@ async function upsertProduct(t: Sql, s: ProductState, ver: string, eventId: stri
     await t.run('INSERT INTO inventory (product_id, physical, version) VALUES (?, 0, 0)', id);
     await setStock(t, id, s.quantity, eventId);
     // Children that arrived before this parent are attached now.
-    await t.run(
-      `UPDATE products c SET parent_id = ? FROM sync_events e
-        WHERE c.parent_id IS NULL AND e.external_id = c.external_id AND e.payload->'product'->>'parentExternalId' = ?`,
-      id,
-      s.externalId,
-    );
+    await t.run('UPDATE products SET parent_id = ? WHERE wh_parent_external_id = ? AND parent_id IS NULL', id, s.externalId);
     return { status: 'applied' as const };
   }
 
   if (!newer(ver, existing.source_version)) return { status: 'stale' as const, message: `Version ${ver} is not newer than ${existing.source_version}` };
   await t.run(
-    `UPDATE products SET parent_id = @parent_id, sku = @sku, barcode = @barcode, wh_name = @wh_name, wh_description = @wh_description,
+    `UPDATE products SET parent_id = @parent_id, wh_parent_external_id = @wh_parent_external_id, sku = @sku, barcode = @barcode, wh_name = @wh_name, wh_description = @wh_description,
             wh_category = @wh_category, wh_supplier = @wh_supplier, wh_unit = @wh_unit, wh_size = @wh_size, wh_status = @wh_status,
             source_version = @version, last_synced_at = now(), updated_at = now()
       WHERE id = @id`,

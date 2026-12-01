@@ -53,11 +53,19 @@ function searchClause(q: string | undefined, params: Record<string, unknown>) {
   };
 }
 
+/** Without stock: enough to filter and sort when availability is not part of the question. */
+const FROM_LIGHT = `
+  FROM products p
+  LEFT JOIN brands b ON b.id = p.brand_id`;
+
 export async function listPublic(t: Sql, settings: Settings, query: PublicQuery) {
   const params: Record<string, unknown> = { buffer: settings.stockBuffer, limit: query.pageSize, offset: (query.page - 1) * query.pageSize };
   const s = searchClause(query.q, params);
   let where = `${PUBLIC_WHERE}${s.where}`;
-  if (settings.outOfStock === 'hide' || query.available) where += ` AND ${AVAILABLE} > 0`;
+  // Availability (sizes included) is computed only when a filter needs it; otherwise only for
+  // the products of the page, after sorting and cutting (a common word can match thousands).
+  const needsStock = settings.outOfStock === 'hide' || Boolean(query.available);
+  if (needsStock) where += ` AND ${AVAILABLE} > 0`;
   if (query.category) {
     params.category = query.category;
     // The category or any of its subcategories.
@@ -83,20 +91,30 @@ export async function listPublic(t: Sql, settings: Settings, query: PublicQuery)
         ? `COALESCE(p.discount_price, ${PRICE}) DESC, p.id`
         : query.sort === 'newest'
           ? 'p.created_at DESC, p.id DESC'
-          : `${s.rank} DESC, (${AVAILABLE} > 0) DESC, COALESCE(p.title, p.wh_name), p.id`;
+          : `${s.rank} DESC, COALESCE(p.title, p.wh_name), p.id`;
+  const from = needsStock ? FROM : FROM_LIGHT;
   const rows = await t.all(
-    `SELECT p.id, p.slug::text AS slug, COALESCE(p.title, p.wh_name) AS title, p.short_description, p.sku::text AS sku,
+    `WITH page AS (
+       SELECT p.id, ROW_NUMBER() OVER (ORDER BY ${order}) AS pos ${from} WHERE ${where} ORDER BY ${order} LIMIT @limit OFFSET @offset
+     )
+     SELECT p.id, p.slug::text AS slug, COALESCE(p.title, p.wh_name) AS title, p.short_description, p.sku::text AS sku,
             b.name::text AS brand, b.slug::text AS brand_slug, c.name AS category, c.slug::text AS category_slug,
             ${PRICE}::text AS price, (CASE WHEN p.discount_price < ${PRICE} THEN p.discount_price END)::text AS sale_price, p.currency,
             ${AVAILABLE}::text AS available, var.n AS variants,
             (SELECT im.id FROM product_images im WHERE im.product_id = p.id ORDER BY im.is_main DESC, im.sort, im.id LIMIT 1) AS image_id
-       ${FROM}
-      WHERE ${where}
-      ORDER BY ${order}
-      LIMIT @limit OFFSET @offset`,
+       FROM page JOIN products p ON p.id = page.id
+       JOIN inventory i ON i.product_id = p.id
+       LEFT JOIN brands b ON b.id = p.brand_id
+       LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN LATERAL (
+         SELECT COUNT(*)::int AS n, COALESCE(SUM(GREATEST(0, vi.physical - vi.reserved - @buffer)), 0) AS available
+           FROM products v JOIN inventory vi ON vi.product_id = v.id
+          WHERE v.parent_id = p.id AND v.wh_status = 'ACTIVE' AND v.status <> 'ARCHIVED'
+       ) var ON true
+      ORDER BY page.pos`,
     params as never,
   );
-  const total = (await t.value<number>(`SELECT COUNT(*) ${FROM} WHERE ${where}`, params as never)) ?? 0;
+  const total = (await t.value<number>(`SELECT COUNT(*) ${from} WHERE ${where}`, params as never)) ?? 0;
   return { items: rows.map(toPublic), total, page: query.page, pageSize: query.pageSize };
 }
 

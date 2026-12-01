@@ -271,3 +271,20 @@ describe('settings: publication and out-of-stock rules (Tests C, D)', () => {
     await owner.put('/api/admin/settings', { stockBuffer: 0 });
   });
 });
+
+describe('sizes (variants)', () => {
+  it('a size that arrives before its parent is attached when the parent comes; stock counted once', async () => {
+    await send(upsert(product({ externalId: 'v-m', parentExternalId: 'v-par', sku: 'COAT M', name: 'Coat M', size: 'M', quantity: 2 })));
+    await send(upsert(product({ externalId: 'v-l', parentExternalId: 'v-par', sku: 'COAT L', name: 'Coat L', size: 'L', quantity: 3 })));
+    expect(await getDb().value("SELECT parent_id FROM products WHERE external_id = 'v-m'")).toBeNull();
+    await send(upsert(product({ externalId: 'v-par', sku: 'COAT', name: 'Παλτό', quantity: 100, sellingPrice: '89.00' })));
+    const parent = await adminProduct('v-par');
+    expect(await getDb().column<string>('SELECT external_id FROM products WHERE parent_id = ? ORDER BY external_id', parent.id)).toEqual(['v-l', 'v-m']);
+    // The parent's own 100 are not added to its sizes' 5.
+    expect(parent.stock.available).toBe(5);
+    await owner.post(`/api/admin/products/${parent.id}/publish`);
+    const pub = (await request(app).get(`/api/v1/store/products/${parent.slug}`)).body.data;
+    expect(pub).toMatchObject({ hasVariants: true, available: 5 });
+    expect(pub.variants.map((v: { size: string; available: number }) => `${v.size}:${v.available}`)).toEqual(['M:2', 'L:3']);
+  });
+});

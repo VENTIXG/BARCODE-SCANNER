@@ -88,7 +88,8 @@ The external pieces are listed as BLOCKED below.
 ## Phase 8–9: Hardening and deployment — PARTIAL
 - [x] Tests on the built-in PostgreSQL and on a PostgreSQL server; a real-browser test; CI
   runs them all.
-- [ ] Load tests of the shop at 10k / 50k / 100k products: NOT STARTED.
+- [x] 50,000-product measurement on PostgreSQL 16, with two bottlenecks found and fixed: PASS (see the test report).
+- [ ] 100,000 products and concurrent-user load: NOT TESTED.
 - [ ] Automated shop backups (schedule and retention) and a restore drill: NOT STARTED.
   Manual commands are in [DEPLOYMENT.md](DEPLOYMENT.md).
 - [ ] **BLOCKED**: production deployment. Needs a server or VPS, a domain and HTTPS.

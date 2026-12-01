@@ -22,7 +22,7 @@ COPY client/package.json client/
 COPY shop/package.json shop/
 COPY shop-web/package.json shop-web/
 RUN npm ci --omit=dev --ignore-scripts -w shop \
-  && find node_modules/@electric-sql/pglite/dist \( -name '*.map' -o \( -name '*.tar.gz' ! -name citext.tar.gz \) \) -delete
+  && find node_modules/@electric-sql/pglite/dist \( -name '*.map' -o \( -name '*.tar.gz' ! -name citext.tar.gz ! -name pg_trgm.tar.gz \) \) -delete
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production SHOP_PORT=4100 SHOP_TRUST_PROXY=1

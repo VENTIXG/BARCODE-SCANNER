@@ -608,6 +608,25 @@ export const migrations: Migration[] = [
     );
     `,
   },
+  {
+    version: 4,
+    name: 'search_index_and_parent_links',
+    sql: /* sql */ `
+    -- Text search ("καφε" anywhere in titles, codes, descriptions) uses an index of trigrams
+    -- instead of reading every product.
+    CREATE EXTENSION IF NOT EXISTS pg_trgm;
+    CREATE INDEX ix_products_search_trgm ON products USING gin (search_text gin_trgm_ops);
+
+    -- The warehouse id of a size's parent product, kept on the product itself: a parent that
+    -- arrives after its sizes finds them by an index, not by reading the event history.
+    ALTER TABLE products ADD COLUMN wh_parent_external_id TEXT;
+    UPDATE products c SET wh_parent_external_id = p.external_id FROM products p WHERE p.id = c.parent_id;
+    UPDATE products c SET wh_parent_external_id = e.payload->'product'->>'parentExternalId'
+      FROM sync_events e
+     WHERE c.wh_parent_external_id IS NULL AND e.external_id = c.external_id AND e.payload->'product'->>'parentExternalId' IS NOT NULL;
+    CREATE INDEX ix_products_wh_parent ON products (wh_parent_external_id) WHERE wh_parent_external_id IS NOT NULL;
+    `,
+  },
 ];
 
 export const latestSchemaVersion = Math.max(...migrations.map((m) => m.version));
