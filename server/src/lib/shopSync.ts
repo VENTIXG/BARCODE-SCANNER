@@ -18,11 +18,16 @@
  * issued; the shop refuses unsigned, altered, old or repeated requests.
  */
 import crypto from 'node:crypto';
+import bcrypt from 'bcryptjs';
 import { config } from '../config.js';
-import { getDb } from '../db/index.js';
+import { getDb, type DB } from '../db/index.js';
+import { postDocument } from '../routes/documents.js';
+import type { Actor } from './audit.js';
+import { HttpError } from './errors.js';
 import { subscribe } from './events.js';
 
-export const SHOP_EVENTS_PATH = '/api/v1/integrations/warehouse/events';
+export const SHOP_API = '/api/v1/integrations/warehouse';
+export const SHOP_EVENTS_PATH = `${SHOP_API}/events`;
 const BATCH = 200;
 const TIMEOUT_MS = 20_000;
 
@@ -141,16 +146,22 @@ async function dueEvents(): Promise<{ events: ShopEvent[]; rows: { product_id: n
 
 /** One signed request to the shop. Throws on network errors and on any answer but 200. */
 export async function postEvents(events: ShopEvent[]): Promise<ShopResult[]> {
+  const parsed = (await shopRequest('POST', SHOP_EVENTS_PATH, { source: 'warehouse-ims', sentAt: new Date().toISOString(), events })) as { results?: ShopResult[] };
+  if (!Array.isArray(parsed.results)) throw new Error('Shop answer has no results');
+  return parsed.results;
+}
+
+export async function shopRequest(method: 'GET' | 'POST', path: string, payload?: unknown): Promise<unknown> {
   const { url, keyId, secret, allowHttp } = config.shopSync;
-  const target = new URL(SHOP_EVENTS_PATH, `${url}/`);
+  const target = new URL(path, `${url}/`);
   const local = ['localhost', '127.0.0.1', '[::1]'].includes(target.hostname);
   if (target.protocol !== 'https:' && !(target.protocol === 'http:' && (local || allowHttp)))
     throw new Error('SHOP_SYNC_URL must use https:// (plain http only to this computer, or with SHOP_SYNC_ALLOW_HTTP=true)');
-  const body = JSON.stringify({ source: 'warehouse-ims', sentAt: new Date().toISOString(), events });
+  const body = payload === undefined ? '' : JSON.stringify(payload);
   const timestamp = String(Math.floor(Date.now() / 1000));
   const requestId = crypto.randomUUID();
   const res = await fetch(target, {
-    method: 'POST',
+    method,
     headers: {
       'content-type': 'application/json',
       'x-warehouse-key-id': keyId,
@@ -158,14 +169,12 @@ export async function postEvents(events: ShopEvent[]): Promise<ShopResult[]> {
       'x-warehouse-request-id': requestId,
       'x-warehouse-signature': sign(secret, timestamp, requestId, body),
     },
-    body,
+    body: method === 'GET' ? undefined : body,
     signal: AbortSignal.timeout(TIMEOUT_MS),
   });
   const text = await res.text();
   if (res.status !== 200) throw new Error(`Shop answered ${res.status}: ${text.slice(0, 300)}`);
-  const parsed = JSON.parse(text) as { results?: ShopResult[] };
-  if (!Array.isArray(parsed.results)) throw new Error('Shop answer has no results');
-  return parsed.results;
+  return JSON.parse(text) as unknown;
 }
 
 let running: Promise<SyncRound> | null = null;
@@ -175,6 +184,8 @@ export interface SyncRound {
   confirmed: number;
   rejected: number;
   snapshot: boolean;
+  /** Stock documents made for the shop's orders (dispatches) and returns (receipts). */
+  commitments: { applied: number; failed: number };
   error?: string;
 }
 
@@ -183,7 +194,7 @@ export interface SyncRound {
  * calls share one round. Exported for tests and for the "send now" button.
  */
 export function syncNow(): Promise<SyncRound> {
-  if (!shopSyncConfigured()) return Promise.resolve({ sent: 0, confirmed: 0, rejected: 0, snapshot: false, error: 'not configured' });
+  if (!shopSyncConfigured()) return Promise.resolve({ sent: 0, confirmed: 0, rejected: 0, snapshot: false, commitments: { applied: 0, failed: 0 }, error: 'not configured' });
   running ??= round().finally(() => {
     running = null;
   });
@@ -191,7 +202,15 @@ export function syncNow(): Promise<SyncRound> {
 }
 
 async function round(): Promise<SyncRound> {
-  const out: SyncRound = { sent: 0, confirmed: 0, rejected: 0, snapshot: false };
+  const out: SyncRound = { sent: 0, confirmed: 0, rejected: 0, snapshot: false, commitments: { applied: 0, failed: 0 } };
+  if (!(await deliver(out))) return out;
+  await snapshotIfRequested(out);
+  if (!out.error) await commitments(out);
+  return out;
+}
+
+/** Send the outbox until empty. False when the shop could not be reached (or refused everything). */
+async function deliver(out: SyncRound): Promise<boolean> {
   const db = getDb();
   for (;;) {
     const { events, rows } = await dueEvents();
@@ -203,7 +222,7 @@ async function round(): Promise<SyncRound> {
     } catch (e) {
       out.error = (e as Error).message;
       await failed(rows, out.error);
-      return out;
+      return false;
     }
     const byId = new Map(results.map((r) => [r.id, r]));
     for (let i = 0; i < events.length; i++) {
@@ -221,8 +240,13 @@ async function round(): Promise<SyncRound> {
     await setState('last_success_at', new Date().toISOString());
     await setState('last_error', null);
     // A batch where everything was refused would be fetched again at once: stop for now.
-    if (out.confirmed === 0) return out;
+    if (out.confirmed === 0) return false;
   }
+  return true;
+}
+
+async function snapshotIfRequested(out: SyncRound) {
+  const db = getDb();
   // Everything is delivered: send the full list if one was asked for (restore, comparison).
   if (await state('snapshot_requested')) {
     const requested = await state('snapshot_requested');
@@ -243,7 +267,99 @@ async function round(): Promise<SyncRound> {
       await setState('last_error', `${new Date().toISOString()} ${out.error}`);
     }
   }
-  return out;
+}
+
+// ---- Orders of the shop: stock documents here ----------------------------------------------------
+
+interface Commitment {
+  id: number;
+  kind: 'dispatch' | 'return';
+  orderNumber: string;
+  customer: string | null;
+  items: { externalId: string | null; sku: string; quantity: number; unitPrice: string }[];
+}
+
+/** The user the shop's documents are made by: inactive, cannot sign in. */
+async function eshopActor(db: DB): Promise<Actor> {
+  let id = await db.value<number>("SELECT id FROM users WHERE username = 'e-shop'");
+  if (!id) {
+    const hash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+    id = await db.value<number>(
+      "INSERT INTO users (username, full_name, password_hash, role, is_active) VALUES ('e-shop', 'E-shop', ?, 'WAREHOUSE_USER', 0) ON CONFLICT (username) DO UPDATE SET username = EXCLUDED.username RETURNING id",
+      hash,
+    );
+  }
+  return { id: id!, username: 'e-shop', fullName: 'E-shop', role: 'WAREHOUSE_USER' };
+}
+
+/** Make the stock document of one commitment, once (its id is stored with the document). */
+async function applyCommitment(c: Commitment): Promise<{ status: 'applied' | 'failed'; warehouseRef: string | null; message?: string }> {
+  const db = getDb();
+  const key = `commitment:${c.id}`;
+  try {
+    const ref = await db.tx(async (t) => {
+      const done = await t.value<string>('SELECT value FROM shop_sync_state WHERE key = ?', key);
+      if (done) return done;
+      const items = [];
+      for (const it of c.items) {
+        const productId = Number(it.externalId);
+        if (!Number.isSafeInteger(productId) || !(await t.value('SELECT 1 FROM products WHERE id = ?', productId)))
+          throw new HttpError(400, `Product ${it.sku} (${String(it.externalId)}) does not exist in the warehouse`);
+        // Dispatch lines carry the sale price; a return is received without a cost (it is not a purchase).
+        items.push({ productId, quantity: it.quantity, unitPrice: c.kind === 'dispatch' ? Number(it.unitPrice) : null, notes: null });
+      }
+      const today = new Date().toISOString().slice(0, 10);
+      const actor = await eshopActor(t);
+      const notes = `E-shop ${c.kind === 'dispatch' ? 'order' : 'return of order'} ${c.orderNumber}`;
+      const docId =
+        c.kind === 'dispatch'
+          ? await postDocument(t, actor, 'dispatch', { date: today, customerName: c.customer ?? null, reference: `ESHOP ${c.orderNumber}`, notes, items })
+          : await postDocument(t, actor, 'receipt', { date: today, invoiceNumber: `ESHOP-RET ${c.orderNumber}`, notes, items });
+      const number =
+        c.kind === 'dispatch'
+          ? await t.value<string>('SELECT dispatch_number FROM stock_dispatches WHERE id = ?', docId)
+          : await t.value<string>('SELECT receipt_number FROM stock_receipts WHERE id = ?', docId);
+      await t.run('INSERT INTO shop_sync_state (key, value) VALUES (?, ?)', key, number ?? String(docId));
+      return number ?? String(docId);
+    });
+    return { status: 'applied', warehouseRef: ref };
+  } catch (e) {
+    // A refusal by the warehouse's own rules (not enough stock, inactive product ...) is the
+    // answer; anything else (a bug, the database) is retried next round.
+    if (e instanceof HttpError && e.status < 500) return { status: 'failed', warehouseRef: null, message: e.message };
+    throw e;
+  }
+}
+
+async function commitments(out: SyncRound) {
+  let list: Commitment[];
+  try {
+    list = ((await shopRequest('GET', `${SHOP_API}/commitments?limit=50`)) as { data: Commitment[] }).data ?? [];
+  } catch (e) {
+    out.error = (e as Error).message;
+    return;
+  }
+  if (!list.length) return;
+  const results: [Commitment, Awaited<ReturnType<typeof applyCommitment>>][] = [];
+  for (const c of list) {
+    try {
+      results.push([c, await applyCommitment(c)]);
+    } catch (e) {
+      console.error('[shop-sync] commitment', c.id, (e as Error).message);
+    }
+  }
+  // The new stock reaches the shop before it closes the reservations (never an oversell window).
+  if (!(await deliver(out))) return;
+  for (const [c, r] of results) {
+    try {
+      await shopRequest('POST', `${SHOP_API}/commitments/${c.id}/ack`, r);
+      if (r.status === 'applied') out.commitments.applied++;
+      else out.commitments.failed++;
+    } catch (e) {
+      out.error = (e as Error).message;
+      return;
+    }
+  }
 }
 
 async function failed(rows: { product_id: number; version: string }[], message: string) {

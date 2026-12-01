@@ -18,6 +18,12 @@ const P = {
   'settings.manage': ['SUPER_ADMIN', 'ADMIN'],
   'users.manage': ['SUPER_ADMIN', 'ADMIN'],
   'audit.view': ['SUPER_ADMIN', 'ADMIN'],
+  'orders.view': ['SUPER_ADMIN', 'ADMIN', 'ORDER_MANAGER', 'SUPPORT', 'WAREHOUSE_MANAGER', 'READ_ONLY'],
+  'orders.manage': ['SUPER_ADMIN', 'ADMIN', 'ORDER_MANAGER'],
+  'refunds.manage': ['SUPER_ADMIN', 'ADMIN'],
+  'customers.view': ['SUPER_ADMIN', 'ADMIN', 'ORDER_MANAGER', 'SUPPORT'],
+  'commerce.manage': ['SUPER_ADMIN', 'ADMIN'],
+  'reports.financial': ['SUPER_ADMIN', 'ADMIN'],
 } as const satisfies Record<string, readonly Role[]>;
 
 export type Permission = keyof typeof P;

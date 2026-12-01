@@ -15,7 +15,8 @@ export interface AuthedRequest extends Request {
 }
 
 export function issueToken(user: { id: number; token_version: number }) {
-  return jwt.sign({ sub: String(user.id), tv: user.token_version }, config.jwtSecret, { algorithm: 'HS256', expiresIn: `${config.sessionHours}h` });
+  // Audience 'staff': a customer's token can never open the admin (and the reverse).
+  return jwt.sign({ sub: String(user.id), tv: user.token_version }, config.jwtSecret, { algorithm: 'HS256', audience: 'staff', expiresIn: `${config.sessionHours}h` });
 }
 
 export function sessionCookie(res: Response, token: string | null) {
@@ -30,7 +31,7 @@ export async function requireAdmin(req: AuthedRequest, _res: Response, next: Nex
     if (!token) throw unauthorized();
     let claims: { sub?: string; tv?: number };
     try {
-      claims = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'] }) as typeof claims;
+      claims = jwt.verify(token, config.jwtSecret, { algorithms: ['HS256'], audience: 'staff' }) as typeof claims;
     } catch {
       throw unauthorized('Session expired, sign in again', 'SESSION_EXPIRED');
     }

@@ -42,6 +42,11 @@ export async function requireSignature(req: SignedRequest, _res: Response, next:
     if (!fresh.changes) throw new HttpError(409, 'This request was already received', 'REPLAY');
     // Old request ids are only needed while their timestamp is inside the window.
     if (Math.random() < 0.01) await getDb().run("DELETE FROM sync_requests WHERE received_at < now() - interval '1 day'");
+    // Heartbeat: the shop knows whether the warehouse (the owner of stock) is reachable.
+    await getDb().run(
+      "INSERT INTO integration_state (key, value) VALUES ('warehouse_last_seen', ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()",
+      new Date().toISOString(),
+    );
     req.integration = { keyId, requestId };
     next();
   } catch (e) {

@@ -10,6 +10,9 @@ import { adminRouter } from './routes/admin.js';
 import { authRouter } from './routes/auth.js';
 import { integrationRouter } from './routes/integration.js';
 import { storeRouter } from './routes/store.js';
+import { shopperRouter } from './routes/shopper.js';
+import { paymentsRouter } from './routes/payments.js';
+import { commerceRouter } from './routes/adminCommerce.js';
 
 export function createApp() {
   const app = express();
@@ -34,6 +37,8 @@ export function createApp() {
 
   // Machine-to-machine: parses (and signs over) its own body.
   app.use('/api/v1/integrations/warehouse', integrationRouter);
+  // Payment provider webhooks: signed over their raw body.
+  app.use('/api/v1/payments', paymentsRouter);
 
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
@@ -42,12 +47,16 @@ export function createApp() {
   app.use('/api/v1/store', (req, res, next) => {
     const origin = req.get('origin');
     if (origin && config.storeOrigins.includes(origin)) {
-      res.set({ 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Methods': 'GET' });
+      res.set({ 'Access-Control-Allow-Origin': origin, Vary: 'Origin', 'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE', 'Access-Control-Allow-Headers': 'content-type, x-shop-csrf', 'Access-Control-Allow-Credentials': 'true' });
     }
     if (req.method === 'OPTIONS') return res.status(204).end();
     next();
   });
   app.use('/api/v1/store', storeRouter);
+  app.use('/api/v1/store', (_req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    next();
+  }, shopperRouter);
 
   app.get('/media/:id', async (req, res, next) => {
     try {
@@ -71,7 +80,7 @@ export function createApp() {
   app.use('/api/admin', requireAdmin, (_req, res, next) => {
     res.set('Cache-Control', 'no-store');
     next();
-  }, adminRouter);
+  }, adminRouter, commerceRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

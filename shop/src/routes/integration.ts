@@ -9,6 +9,7 @@ import { z } from 'zod';
 import { getDb } from '../db/index.js';
 import { badRequest } from '../lib/errors.js';
 import { processEvents } from '../lib/sync.js';
+import { acknowledgeCommitment, pendingCommitments } from '../lib/orders.js';
 import { requireSignature, type SignedRequest } from '../middleware/integrationAuth.js';
 
 export const integrationRouter = Router();
@@ -77,4 +78,24 @@ integrationRouter.get('/sync-history', async (req, res) => {
     limit,
   );
   res.json({ data: rows });
+});
+
+/**
+ * Stock changes the warehouse must make for the shop (dispatch for a confirmed order, receipt
+ * for a return). The warehouse collects them, applies each once (it keeps the id), sends its
+ * new stock, then acknowledges.
+ */
+integrationRouter.get('/commitments', async (req, res) => {
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
+  const rows = await getDb().tx((t) => pendingCommitments(t, limit));
+  res.json({ data: rows });
+});
+
+integrationRouter.post('/commitments/:id/ack', async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw badRequest('Invalid id');
+  const body = z
+    .object({ status: z.enum(['applied', 'failed']), message: z.string().max(1000).nullish(), warehouseRef: z.string().max(100).nullish() })
+    .parse(req.body);
+  res.json({ data: await getDb().tx((t) => acknowledgeCommitment(t, id, body)) });
 });

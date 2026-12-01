@@ -1,0 +1,361 @@
+/**
+ * Admin: orders, refunds, returns, shipping methods, tax rates, discount codes, customers,
+ * e-mails (captured) and notifications. Permissions checked on every route.
+ */
+import { Router } from 'express';
+import { z } from 'zod';
+import { getDb } from '../db/index.js';
+import { audit } from '../lib/audit.js';
+import { sendEmail } from '../lib/email.js';
+import { badRequest, conflict, notFound } from '../lib/errors.js';
+import { fromCents, normDecimal, toCents } from '../lib/money.js';
+import { cancelOrder, lockOrder, markPaid, queueReturn } from '../lib/orders.js';
+import { refundCard } from '../lib/payments.js';
+import { actorOf, requirePermission, type AuthedRequest } from '../middleware/auth.js';
+
+export const commerceRouter = Router();
+
+const id = (v: unknown) => {
+  const n = Number(v);
+  if (!Number.isSafeInteger(n) || n <= 0 || n > 2_147_483_647) throw badRequest('Invalid id');
+  return n;
+};
+const amount = z.string().trim().regex(/^\d{1,10}([.,]\d{1,2})?$/).transform((s) => normDecimal(s.replace(',', '.'), 2)!);
+const page = z.object({ page: z.coerce.number().int().min(1).max(100_000).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(50) });
+
+async function orderEvent(t: import('../db/sql.js').Sql, orderId: number, type: string, message: string | null, userId: number) {
+  await t.run('INSERT INTO order_events (order_id, type, message, user_id) VALUES (?, ?, ?, ?)', orderId, type, message, userId);
+}
+
+// ---- Orders ---------------------------------------------------------------------------------
+
+commerceRouter.get('/orders', requirePermission('orders.view'), async (req, res) => {
+  const q = page.extend({ status: z.string().max(30).optional(), q: z.string().max(100).optional(), attention: z.enum(['1', 'true']).optional() }).parse(req.query);
+  const params = { status: q.status ?? null, q: q.q ? `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null, att: Boolean(q.attention), limit: q.pageSize, offset: (q.page - 1) * q.pageSize };
+  const where = `(@status::text IS NULL OR status = @status) AND (@att::boolean = false OR attention IS NOT NULL)
+    AND (@q::text IS NULL OR number ILIKE @q OR email ILIKE @q OR shipping_address->>'fullName' ILIKE @q)`;
+  const rows = await getDb().all(
+    `SELECT id, number, status, payment_method, payment_status, stock_status, email::text AS email, shipping_address->>'fullName' AS customer,
+            grand_total::text AS grand_total, attention, created_at FROM orders WHERE ${where} ORDER BY id DESC LIMIT @limit OFFSET @offset`,
+    params,
+  );
+  const total = await getDb().value<number>(`SELECT COUNT(*) FROM orders WHERE ${where}`, params);
+  res.json({ data: { items: rows, total, page: q.page, pageSize: q.pageSize } });
+});
+
+commerceRouter.get('/orders/:id', requirePermission('orders.view'), async (req, res) => {
+  const db = getDb();
+  const oid = id(req.params.id);
+  const o = await db.get(
+    `SELECT o.*, o.email::text AS email, o.subtotal::text AS subtotal, o.discount_total::text AS discount_total, o.shipping_total::text AS shipping_total,
+            o.cod_fee::text AS cod_fee, o.tax_total::text AS tax_total, o.grand_total::text AS grand_total, o.refunded_total::text AS refunded_total
+       FROM orders o WHERE id = ?`,
+    oid,
+  );
+  if (!o) throw notFound('Order not found');
+  delete o.access_hash;
+  const [items, events, payments, refunds, commitments] = await Promise.all([
+    db.all('SELECT id, product_id, sku, barcode, title, size, quantity, unit_price::text AS unit_price, discount::text AS discount, tax_rate::text AS tax_rate, tax_amount::text AS tax_amount, line_total::text AS line_total FROM order_items WHERE order_id = ? ORDER BY id', oid),
+    db.all('SELECT e.type, e.message, e.created_at, u.email::text AS user_email FROM order_events e LEFT JOIN users u ON u.id = e.user_id WHERE order_id = ? ORDER BY e.id', oid),
+    db.all('SELECT id, provider, provider_ref, amount::text AS amount, status, created_at, updated_at FROM payments WHERE order_id = ? ORDER BY id', oid),
+    db.all('SELECT id, amount::text AS amount, reason, status, provider_ref, created_at FROM refunds WHERE order_id = ? ORDER BY id', oid),
+    db.all('SELECT id, kind, status, attempts, message, warehouse_ref, created_at, fetched_at, closed_at FROM warehouse_commitments WHERE order_id = ? ORDER BY id', oid),
+  ]);
+  res.json({ data: { ...o, items, events, payments, refunds, commitments } });
+});
+
+commerceRouter.post('/orders/:id/mark-paid', requirePermission('orders.manage'), async (req: AuthedRequest, res) => {
+  const oid = id(req.params.id);
+  const r = await getDb().tx(async (t) => {
+    const o = await lockOrder(t, oid);
+    if (!o) throw notFound('Order not found');
+    if (o.payment_method === 'card') throw badRequest('Card payments are confirmed by the payment provider');
+    await t.run("INSERT INTO payments (order_id, provider, amount, status) VALUES (?, ?, ?, 'paid')", oid, o.payment_method, o.grand_total);
+    const out = await markPaid(t, oid, `marked paid by ${req.staff!.email}`, req.staff!.id);
+    await audit(t, actorOf(req), 'ORDER.MARK_PAID', 'order', oid);
+    return out;
+  });
+  res.json({ data: r });
+});
+
+const TRANSITIONS: Record<string, { from: string[]; to: string }> = {
+  process: { from: ['CONFIRMED'], to: 'PROCESSING' },
+  ship: { from: ['CONFIRMED', 'PROCESSING'], to: 'SHIPPED' },
+  deliver: { from: ['SHIPPED'], to: 'DELIVERED' },
+};
+
+for (const action of Object.keys(TRANSITIONS))
+commerceRouter.post(`/orders/:id/${action}`, requirePermission('orders.manage'), async (req: AuthedRequest, res) => {
+  const oid = id(req.params.id);
+  const body = z.object({ carrier: z.string().trim().max(100).optional(), trackingNumber: z.string().trim().max(100).optional() }).strict().parse(req.body ?? {});
+  await getDb().tx(async (t) => {
+    const o = await lockOrder(t, oid);
+    if (!o) throw notFound('Order not found');
+    const tr = TRANSITIONS[action];
+    if (!tr.from.includes(o.status)) throw conflict(`Cannot ${action} an order that is ${o.status}`, 'BAD_TRANSITION');
+    if (action === 'ship' && o.stock_status !== 'committed') throw conflict('The warehouse has not dispatched the stock yet', 'STOCK_NOT_COMMITTED');
+    await t.run(
+      `UPDATE orders SET status = ?, updated_at = now(), carrier = COALESCE(?, carrier), tracking_number = COALESCE(?, tracking_number),
+              shipped_at = CASE WHEN ? = 'SHIPPED' THEN now() ELSE shipped_at END WHERE id = ?`,
+      tr.to,
+      body.carrier ?? null,
+      body.trackingNumber ?? null,
+      tr.to,
+      oid,
+    );
+    await orderEvent(t, oid, tr.to, body.trackingNumber ? `${body.carrier ?? ''} ${body.trackingNumber}`.trim() : null, req.staff!.id);
+    if (tr.to === 'SHIPPED') await sendEmail(t, o.email, 'order_shipped', { number: o.number, carrier: body.carrier ?? '', tracking: body.trackingNumber ?? '' });
+    await audit(t, actorOf(req), `ORDER.${tr.to}`, 'order', oid, body);
+  });
+  res.json({ data: { ok: true } });
+});
+
+commerceRouter.post('/orders/:id/cancel', requirePermission('orders.manage'), async (req: AuthedRequest, res) => {
+  const oid = id(req.params.id);
+  const { reason } = z.object({ reason: z.string().trim().min(1).max(500) }).parse(req.body);
+  await getDb().tx(async (t) => {
+    await cancelOrder(t, oid, reason, req.staff!.id);
+    await audit(t, actorOf(req), 'ORDER.CANCEL', 'order', oid, { reason });
+  });
+  res.json({ data: { ok: true } });
+});
+
+/** The parcel came back to the shop: the stock goes back into the warehouse (a receipt). */
+commerceRouter.post('/orders/:id/return-received', requirePermission('orders.manage'), async (req: AuthedRequest, res) => {
+  const oid = id(req.params.id);
+  const { notes } = z.object({ notes: z.string().max(1000).optional() }).parse(req.body ?? {});
+  await getDb().tx(async (t) => {
+    const o = await lockOrder(t, oid);
+    if (!o) throw notFound('Order not found');
+    if (!['SHIPPED', 'DELIVERED'].includes(o.status)) throw conflict('Only shipped orders can be returned', 'BAD_TRANSITION');
+    await queueReturn(t, oid);
+    await t.run("UPDATE orders SET status = 'RETURNED', updated_at = now() WHERE id = ?", oid);
+    await orderEvent(t, oid, 'RETURNED', notes ?? null, req.staff!.id);
+    await audit(t, actorOf(req), 'ORDER.RETURN_RECEIVED', 'order', oid, { notes });
+  });
+  res.json({ data: { ok: true } });
+});
+
+commerceRouter.post('/orders/:id/refund', requirePermission('refunds.manage'), async (req: AuthedRequest, res) => {
+  const oid = id(req.params.id);
+  const body = z.object({ amount, reason: z.string().trim().min(1).max(500) }).strict().parse(req.body);
+  const db = getDb();
+  // Checked and reserved first, so two clicks cannot refund twice.
+  const prepared = await db.tx(async (t) => {
+    const o = await lockOrder(t, oid);
+    if (!o) throw notFound('Order not found');
+    if (o.payment_status !== 'paid' && o.payment_status !== 'partially_refunded') throw conflict('Nothing paid to refund', 'NOT_PAID');
+    const left = toCents(o.grand_total) - toCents(o.refunded_total);
+    const cents = toCents(body.amount);
+    if (cents <= 0 || cents > left) throw badRequest(`At most ${fromCents(left)} can be refunded`, 'REFUND_TOO_LARGE');
+    const card = await t.get<{ id: number; intent: string | null }>(
+      "SELECT id, details->>'payment_intent' AS intent FROM payments WHERE order_id = ? AND provider = 'stripe' AND status IN ('paid','partially_refunded') ORDER BY id DESC LIMIT 1",
+      oid,
+    );
+    const refundId = await t.value<number>(
+      "INSERT INTO refunds (order_id, payment_id, amount, reason, status, user_id) VALUES (?, ?, ?, ?, 'pending', ?) RETURNING id",
+      oid,
+      card?.id ?? null,
+      body.amount,
+      body.reason,
+      req.staff!.id,
+    );
+    await t.run('UPDATE orders SET refunded_total = refunded_total + ? WHERE id = ?', body.amount, oid);
+    return { refundId: refundId!, card, cents, full: cents === left && toCents(o.refunded_total) + cents === toCents(o.grand_total), number: o.number, email: o.email };
+  });
+  let providerRef: string | null = null;
+  let status: 'done' | 'failed' = 'done';
+  let error: string | null = null;
+  if (prepared.card?.intent) {
+    try {
+      providerRef = (await refundCard(prepared.card.intent, prepared.cents, `refund-${prepared.refundId}`)).ref;
+    } catch (e) {
+      status = 'failed';
+      error = (e as Error).message;
+    }
+  }
+  await db.tx(async (t) => {
+    await t.run('UPDATE refunds SET status = ?, provider_ref = ? WHERE id = ?', status, providerRef, prepared.refundId);
+    if (status === 'failed') {
+      await t.run('UPDATE orders SET refunded_total = refunded_total - ? WHERE id = ?', body.amount, oid);
+    } else {
+      await t.run(
+        `UPDATE orders SET payment_status = CASE WHEN refunded_total >= grand_total THEN 'refunded' ELSE 'partially_refunded' END,
+                status = CASE WHEN refunded_total >= grand_total AND status IN ('CANCELLED','RETURNED') THEN 'REFUNDED' ELSE status END,
+                attention = CASE WHEN refunded_total >= grand_total THEN NULL ELSE attention END, updated_at = now() WHERE id = ?`,
+        oid,
+      );
+      await orderEvent(t, oid, 'REFUNDED', `${body.amount} EUR: ${body.reason}${prepared.card ? ' (card)' : ' (manual: pay it back yourself)'}`, req.staff!.id);
+      await sendEmail(t, prepared.email, 'order_refunded', { number: prepared.number, amount: body.amount.replace('.', ',') });
+    }
+    await audit(t, actorOf(req), 'ORDER.REFUND', 'order', oid, { amount: body.amount, status, error });
+  });
+  if (status === 'failed') throw conflict(`The payment provider refused the refund: ${error}`, 'REFUND_FAILED');
+  res.json({ data: { refundId: prepared.refundId, status, providerRef } });
+});
+
+commerceRouter.post('/orders/:id/clear-attention', requirePermission('orders.manage'), async (req: AuthedRequest, res) => {
+  const oid = id(req.params.id);
+  await getDb().tx(async (t) => {
+    await t.run('UPDATE orders SET attention = NULL WHERE id = ?', oid);
+    await orderEvent(t, oid, 'ATTENTION_CLEARED', null, req.staff!.id);
+  });
+  res.json({ data: { ok: true } });
+});
+
+// ---- Shipping, tax, discounts ----------------------------------------------------------------
+
+const shippingSchema = z.object({
+  code: z.string().trim().regex(/^[a-z0-9_-]{2,40}$/),
+  name: z.string().trim().min(1).max(100),
+  kind: z.enum(['flat', 'pickup']),
+  price: amount,
+  freeOver: amount.nullable(),
+  countries: z.string().trim().regex(/^[A-Z]{2}(,[A-Z]{2})*$/),
+  codAllowed: z.boolean(),
+  codFee: amount,
+  active: z.boolean(),
+  sort: z.number().int().min(0).max(1000),
+});
+
+commerceRouter.get('/shipping-methods', requirePermission('orders.view'), async (_req, res) => {
+  res.json({
+    data: await getDb().all(
+      `SELECT id, code, name, kind, price::text AS price, free_over::text AS "freeOver", countries, cod_allowed AS "codAllowed", cod_fee::text AS "codFee", active, sort FROM shipping_methods ORDER BY sort, id`,
+    ),
+  });
+});
+
+commerceRouter.post('/shipping-methods', requirePermission('commerce.manage'), async (req: AuthedRequest, res) => {
+  const b = shippingSchema.strict().parse(req.body);
+  const newId = await getDb().tx(async (t) => {
+    const i = await t.value<number>(
+      'INSERT INTO shipping_methods (code, name, kind, price, free_over, countries, cod_allowed, cod_fee, active, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+      b.code, b.name, b.kind, b.price, b.freeOver, b.countries, b.codAllowed, b.codFee, b.active, b.sort,
+    );
+    await audit(t, actorOf(req), 'SHIPPING.CREATE', 'shipping_method', i, b);
+    return i;
+  });
+  res.status(201).json({ data: { id: newId } });
+});
+
+commerceRouter.patch('/shipping-methods/:id', requirePermission('commerce.manage'), async (req: AuthedRequest, res) => {
+  const sid = id(req.params.id);
+  const b = shippingSchema.partial().strict().parse(req.body);
+  const cols: Record<string, string> = { code: 'code', name: 'name', kind: 'kind', price: 'price', freeOver: 'free_over', countries: 'countries', codAllowed: 'cod_allowed', codFee: 'cod_fee', active: 'active', sort: 'sort' };
+  const entries = Object.entries(b);
+  if (!entries.length) return res.json({ data: { ok: true } });
+  await getDb().tx(async (t) => {
+    const r = await t.run(`UPDATE shipping_methods SET ${entries.map(([k]) => `${cols[k]} = ?`).join(', ')} WHERE id = ?`, ...entries.map(([, v]) => v as string), sid);
+    if (!r.changes) throw notFound();
+    await audit(t, actorOf(req), 'SHIPPING.UPDATE', 'shipping_method', sid, b);
+  });
+  res.json({ data: { ok: true } });
+});
+
+commerceRouter.get('/tax-rates', requirePermission('orders.view'), async (_req, res) => {
+  res.json({ data: await getDb().all('SELECT tax_class AS "taxClass", name, rate::text AS rate FROM tax_rates ORDER BY rate DESC') });
+});
+
+commerceRouter.put('/tax-rates/:taxClass', requirePermission('commerce.manage'), async (req: AuthedRequest, res) => {
+  const taxClass = z.string().regex(/^[a-z_]{2,40}$/).parse(req.params.taxClass);
+  const b = z.object({ name: z.string().trim().min(1).max(100), rate: z.string().regex(/^\d{1,2}(\.\d{1,2})?$/) }).strict().parse(req.body);
+  await getDb().tx(async (t) => {
+    await t.run('INSERT INTO tax_rates (tax_class, name, rate) VALUES (?, ?, ?) ON CONFLICT (tax_class) DO UPDATE SET name = EXCLUDED.name, rate = EXCLUDED.rate', taxClass, b.name, b.rate);
+    await audit(t, actorOf(req), 'TAX.SET', 'tax_rate', taxClass, b);
+  });
+  res.json({ data: { ok: true } });
+});
+
+const discountSchema = z.object({
+  code: z.string().trim().regex(/^[A-Za-z0-9_-]{3,40}$/),
+  kind: z.enum(['percent', 'fixed', 'free_shipping']),
+  value: amount,
+  minSubtotal: amount.nullable(),
+  startsAt: z.iso.datetime().nullable(),
+  endsAt: z.iso.datetime().nullable(),
+  maxUses: z.number().int().positive().nullable(),
+  active: z.boolean(),
+});
+
+commerceRouter.get('/discounts', requirePermission('orders.view'), async (_req, res) => {
+  res.json({
+    data: await getDb().all(
+      `SELECT id, code::text AS code, kind, value::text AS value, min_subtotal::text AS "minSubtotal", starts_at AS "startsAt", ends_at AS "endsAt",
+              max_uses AS "maxUses", used, active, created_at FROM discount_codes ORDER BY id DESC`,
+    ),
+  });
+});
+
+commerceRouter.post('/discounts', requirePermission('commerce.manage'), async (req: AuthedRequest, res) => {
+  const b = discountSchema.strict().parse(req.body);
+  if (b.kind === 'percent' && Number(b.value) > 100) throw badRequest('A percentage cannot be over 100');
+  const newId = await getDb().tx(async (t) => {
+    const i = await t.value<number>(
+      'INSERT INTO discount_codes (code, kind, value, min_subtotal, starts_at, ends_at, max_uses, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+      b.code, b.kind, b.value, b.minSubtotal, b.startsAt, b.endsAt, b.maxUses, b.active,
+    );
+    await audit(t, actorOf(req), 'DISCOUNT.CREATE', 'discount', i, b);
+    return i;
+  });
+  res.status(201).json({ data: { id: newId } });
+});
+
+commerceRouter.patch('/discounts/:id', requirePermission('commerce.manage'), async (req: AuthedRequest, res) => {
+  const did = id(req.params.id);
+  const b = z.object({ active: z.boolean(), endsAt: z.iso.datetime().nullable(), maxUses: z.number().int().positive().nullable() }).partial().strict().parse(req.body);
+  const cols: Record<string, string> = { active: 'active', endsAt: 'ends_at', maxUses: 'max_uses' };
+  const entries = Object.entries(b);
+  if (entries.length)
+    await getDb().tx(async (t) => {
+      const r = await t.run(`UPDATE discount_codes SET ${entries.map(([k]) => `${cols[k]} = ?`).join(', ')} WHERE id = ?`, ...entries.map(([, v]) => v as string), did);
+      if (!r.changes) throw notFound();
+      await audit(t, actorOf(req), 'DISCOUNT.UPDATE', 'discount', did, b);
+    });
+  res.json({ data: { ok: true } });
+});
+
+// ---- Customers, e-mails, notifications, reports ---------------------------------------------
+
+commerceRouter.get('/customers', requirePermission('customers.view'), async (req, res) => {
+  const q = page.extend({ q: z.string().max(100).optional() }).parse(req.query);
+  const like = q.q ? `%${q.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
+  res.json({
+    data: await getDb().all(
+      `SELECT c.id, c.email::text AS email, c.full_name, c.phone, c.email_verified_at, c.is_active, c.created_at,
+              (SELECT COUNT(*) FROM orders o WHERE o.customer_id = c.id) AS orders
+         FROM customers c WHERE (?::text IS NULL OR c.email ILIKE ? OR c.full_name ILIKE ?) ORDER BY c.id DESC LIMIT ? OFFSET ?`,
+      like, like, like, q.pageSize, (q.page - 1) * q.pageSize,
+    ),
+  });
+});
+
+commerceRouter.get('/emails', requirePermission('settings.manage'), async (req, res) => {
+  const q = page.parse(req.query);
+  res.json({ data: await getDb().all('SELECT id, to_address, subject, body, template, status, error, created_at FROM emails ORDER BY id DESC LIMIT ? OFFSET ?', q.pageSize, (q.page - 1) * q.pageSize) });
+});
+
+commerceRouter.get('/notifications', requirePermission('dashboard.view'), async (req, res) => {
+  const unread = req.query.unread === '1';
+  res.json({ data: await getDb().all(`SELECT id, type, message, entity_type, entity_id, created_at, read_at FROM notifications ${unread ? 'WHERE read_at IS NULL' : ''} ORDER BY id DESC LIMIT 200`) });
+});
+
+commerceRouter.post('/notifications/read', requirePermission('dashboard.view'), async (req, res) => {
+  const { ids } = z.object({ ids: z.array(z.number().int().positive()).max(500).optional() }).parse(req.body ?? {});
+  if (ids?.length) await getDb().run('UPDATE notifications SET read_at = now() WHERE read_at IS NULL AND id IN (SELECT jsonb_array_elements_text(?::jsonb)::int)', JSON.stringify(ids));
+  else await getDb().run('UPDATE notifications SET read_at = now() WHERE read_at IS NULL');
+  res.json({ data: { ok: true } });
+});
+
+commerceRouter.get('/reports/sales', requirePermission('reports.financial'), async (req, res) => {
+  const q = z.object({ from: z.iso.date().optional(), to: z.iso.date().optional() }).parse(req.query);
+  const rows = await getDb().all(
+    `SELECT to_char(date_trunc('day', paid_at AT TIME ZONE 'Europe/Athens'), 'YYYY-MM-DD') AS day, COUNT(*) AS orders,
+            SUM(grand_total)::text AS revenue, SUM(tax_total)::text AS tax, SUM(refunded_total)::text AS refunded
+       FROM orders WHERE paid_at IS NOT NULL
+        AND (?::date IS NULL OR paid_at >= ?::date) AND (?::date IS NULL OR paid_at < ?::date + 1)
+      GROUP BY 1 ORDER BY 1`,
+    q.from ?? null, q.from ?? null, q.to ?? null, q.to ?? null,
+  );
+  res.json({ data: rows });
+});

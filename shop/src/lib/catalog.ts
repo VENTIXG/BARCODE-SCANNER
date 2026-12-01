@@ -103,6 +103,7 @@ export async function listPublic(t: Sql, settings: Settings, query: PublicQuery)
 function toPublic(r: Record<string, unknown>) {
   const available = Number(r.available);
   return {
+    productId: r.id,
     slug: r.slug,
     title: r.title,
     shortDescription: r.short_description ?? null,
@@ -133,8 +134,8 @@ export async function getPublic(t: Sql, settings: Settings, slug: string) {
   );
   if (!r) return null;
   if (settings.outOfStock === 'hide' && Number(r.available) <= 0) return null;
-  const variants = await t.all<{ sku: string; size: string | null; available: string; price: string | null }>(
-    `SELECT v.sku::text AS sku, v.wh_size AS size, GREATEST(0, vi.physical - vi.reserved - @buffer)::text AS available,
+  const variants = await t.all<{ id: number; sku: string; size: string | null; available: string; price: string | null }>(
+    `SELECT v.id, v.sku::text AS sku, v.wh_size AS size, GREATEST(0, vi.physical - vi.reserved - @buffer)::text AS available,
             COALESCE(v.price_override, v.wh_selling_price, ${PRICE})::text AS price
        FROM products v JOIN inventory vi ON vi.product_id = v.id, products p
       WHERE p.id = @id AND v.parent_id = p.id AND v.wh_status = 'ACTIVE' AND v.status <> 'ARCHIVED'
@@ -149,7 +150,7 @@ export async function getPublic(t: Sql, settings: Settings, slug: string) {
     barcode: r.barcode ?? null,
     seo: { title: r.seo_title ?? r.title, description: r.seo_description ?? r.short_description ?? null },
     images: images.map((i) => ({ url: `/media/${i.id}`, alt: i.alt ?? r.title })),
-    variants: variants.map((v) => ({ sku: v.sku, size: v.size, price: v.price, available: Number(v.available), inStock: Number(v.available) > 0 })),
+    variants: variants.map((v) => ({ productId: v.id, sku: v.sku, size: v.size, price: v.price, available: Number(v.available), inStock: Number(v.available) > 0 })),
   };
 }
 
