@@ -12,6 +12,8 @@ import { publicBase } from './lib/publicUrl.js';
 import { getDb } from './db/index.js';
 import { getPublic } from './lib/catalog.js';
 import { getSettings } from './lib/settings.js';
+import { buildFeed, type FeedKind } from './lib/merchantFeeds.js';
+import zlib from 'node:zlib';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const webDist = path.resolve(process.env.SHOP_WEB_DIST ?? path.join(here, '..', '..', 'shop-web', 'dist'));
@@ -57,6 +59,29 @@ export function mountWeb(app: Express) {
         .join('\n')}\n</urlset>\n`,
     );
   });
+
+  // Product feeds for Skroutz and Google Merchant Center: only while the store is open and the
+  // feed is turned on (Settings → Product feeds). SkroutzBot cannot sign in: the feed holds only
+  // what the store shows anyway.
+  const feed = (kind: FeedKind) => async (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    try {
+      const db = getDb();
+      const s = await getSettings(db);
+      if (s.storeMode !== 'open' || !s.merchantFeeds[kind]) return res.status(404).type('text/plain').set('Cache-Control', 'no-store').send('This feed is off\n');
+      // Only the configured public address: links in a cached feed never follow a request's Host.
+      const base = await publicBase(db);
+      if (!base) return res.status(404).type('text/plain').set('Cache-Control', 'no-store').send('Set the public address of the shop first\n');
+      const built = await buildFeed(db, kind, s, base);
+      res.set({ 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=600', ETag: built.etag, Vary: 'Accept-Encoding', 'X-Robots-Tag': 'noindex' });
+      if (req.fresh) return res.status(304).end();
+      if (/\bgzip\b/i.test(req.get('accept-encoding') ?? '')) return res.set('Content-Encoding', 'gzip').send(built.gzip);
+      res.send(zlib.gunzipSync(built.gzip));
+    } catch (e) {
+      next(e);
+    }
+  };
+  app.get('/feeds/skroutz.xml', feed('skroutz'));
+  app.get('/feeds/google.xml', feed('google'));
 
   if (!fs.existsSync(indexFile)) return; // not built (API-only deployments, tests)
   const indexHtml = fs.readFileSync(indexFile, 'utf8');

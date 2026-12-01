@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { Sql } from '../db/sql.js';
+import { SKROUTZ_AVAILABILITY } from './merchantFeeds.js';
 
 /** Business settings, changed by administrators (routes/admin.ts). */
 export const settingsSchema = z.object({
@@ -31,6 +32,8 @@ export const settingsSchema = z.object({
   warehouseStaleMinutes: z.number().int().min(1).max(7 * 24 * 60),
   /** Administrators (SUPER_ADMIN, ADMIN) must use two-step sign-in. */
   twoFactorForAdmins: z.boolean(),
+  /** Product feeds for Skroutz and Google (lib/merchantFeeds.ts): on or off, and the availability Skroutz shows. */
+  merchantFeeds: z.object({ skroutz: z.boolean(), google: z.boolean(), skroutzAvailability: z.enum(SKROUTZ_AVAILABILITY) }).strict(),
   /** Texts of the information pages (about, contact, shipping, faq, terms, privacy), written by the owner. */
   pages: z.partialRecord(z.enum(['about', 'contact', 'shipping', 'faq', 'terms', 'privacy']), z.string().max(50_000)),
 });
@@ -52,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   bankTransferHours: 72,
   warehouseStaleMinutes: 30,
   twoFactorForAdmins: false,
+  merchantFeeds: { skroutz: false, google: false, skroutzAvailability: 'Διαθέσιμο από 1 έως 3 ημέρες' },
   pages: {},
 };
 

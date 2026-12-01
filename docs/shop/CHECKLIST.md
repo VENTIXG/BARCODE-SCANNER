@@ -92,6 +92,9 @@ The external pieces are listed as BLOCKED below.
 - [x] SEO from the server: title, description, canonical, Open Graph, Product structured
   data; robots.txt; sitemap.xml.
 - [ ] Language switch (English): NOT STARTED. Texts are Greek in the components.
+- [x] Product feeds for Skroutz (their XML specification, with size variations) and Google
+  Merchant Center (RSS with the g: namespace), with a readiness report in the admin: PASS.
+  BestPrice: its specification is only available to merchants; not checked.
 
 ## Phase 8–9: Hardening and deployment — PARTIAL
 - [x] Tests on the built-in PostgreSQL and on a PostgreSQL server; a real-browser test; CI

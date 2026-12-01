@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import clsx from 'clsx';
-import { Bell, Boxes, FileUp, ClipboardList, Cog, FolderTree, LayoutDashboard, LogOut, Mail, Menu, RefreshCw, ShieldCheck, Tags, Truck, Users, X } from 'lucide-react';
+import { Bell, Boxes, FileUp, ClipboardList, Cog, FolderTree, LayoutDashboard, LogOut, Mail, Menu, RefreshCw, Rss, ShieldCheck, Tags, Truck, Users, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { ChangePassword, SessionGate, useCan, useMe } from './session';
 import { TwoFactorPanel } from './TwoFactor';
@@ -20,6 +20,7 @@ import { UsersPage } from './pages/Users';
 import { SettingsPage } from './pages/Settings';
 import { Messages } from './pages/Messages';
 import { Imports } from './pages/Imports';
+import { MerchantFeeds } from './pages/MerchantFeeds';
 
 const NAV = [
   { to: '/', label: 'Πίνακας', icon: LayoutDashboard, perm: 'dashboard.view', end: true },
@@ -28,6 +29,7 @@ const NAV = [
   { to: '/customers', label: 'Πελάτες', icon: Users, perm: 'customers.view' },
   { to: '/catalog', label: 'Κατηγορίες & μάρκες', icon: FolderTree, perm: 'products.view' },
   { to: '/imports', label: 'Εισαγωγές & feeds', icon: FileUp, perm: 'import.run' },
+  { to: '/merchant-feeds', label: 'Skroutz & Google', icon: Rss, perm: 'feeds.manage' },
   { to: '/commerce', label: 'Αποστολή, ΦΠΑ, κουπόνια', icon: Truck, perm: 'orders.view' },
   { to: '/integration', label: 'Συγχρονισμός αποθήκης', icon: RefreshCw, perm: 'integration.view' },
   { to: '/messages', label: 'Ειδοποιήσεις & e-mail', icon: Mail, perm: 'dashboard.view' },
@@ -117,6 +119,7 @@ function Shell() {
             <Route path="/customers" element={<Customers />} />
             <Route path="/catalog" element={<Catalog />} />
             <Route path="/imports" element={<Imports />} />
+            <Route path="/merchant-feeds" element={<MerchantFeeds />} />
             <Route path="/commerce" element={<Commerce />} />
             <Route path="/integration" element={<Integration />} />
             <Route path="/messages" element={<Messages />} />

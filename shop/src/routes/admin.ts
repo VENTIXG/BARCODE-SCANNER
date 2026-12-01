@@ -19,6 +19,7 @@ import { resolveHeldSnapshot } from '../lib/sync.js';
 import { encrypt } from '../lib/secrets.js';
 import { backupDir, backupDue, backupKeep, backupPath, listBackups, runBackup } from '../lib/backup.js';
 import { publicBase } from '../lib/publicUrl.js';
+import { SKROUTZ_AVAILABILITY, clearFeedCache, feedReport } from '../lib/merchantFeeds.js';
 import { sniffImage } from '../lib/images.js';
 import { ADMIN_ROLES, actorOf, requirePermission, type AuthedRequest } from '../middleware/auth.js';
 import { passwordSchema } from './auth.js';
@@ -435,6 +436,37 @@ adminRouter.put('/settings', requirePermission('settings.manage'), async (req: A
     await audit(t, actorOf(req), 'SETTINGS.UPDATE', 'settings', undefined, patch);
     return s;
   });
+  res.json({ data: saved });
+});
+
+// ---- Product feeds for Skroutz and Google (lib/merchantFeeds.ts) --------------------------------
+
+/** The feeds' state, their addresses and what the products lack for them. */
+adminRouter.get('/merchant-feeds', requirePermission('feeds.manage'), async (_req, res) => {
+  const db = getDb();
+  const s = await getSettings(db);
+  const base = await publicBase(db);
+  res.json({
+    data: {
+      ...s.merchantFeeds,
+      storeOpen: s.storeMode === 'open',
+      publicUrl: base || null,
+      https: base.startsWith('https://'),
+      urls: base ? { skroutz: `${base}/feeds/skroutz.xml`, google: `${base}/feeds/google.xml` } : null,
+      availabilityOptions: SKROUTZ_AVAILABILITY,
+      report: await feedReport(db, s, base),
+    },
+  });
+});
+
+adminRouter.put('/merchant-feeds', requirePermission('feeds.manage'), async (req: AuthedRequest, res) => {
+  const body = settingsSchema.shape.merchantFeeds.parse(req.body);
+  const saved = await getDb().tx(async (t) => {
+    const s = await saveSettings(t, { merchantFeeds: body });
+    await audit(t, actorOf(req), 'SETTINGS.MERCHANT_FEEDS', 'settings', 'merchantFeeds', body);
+    return s.merchantFeeds;
+  });
+  clearFeedCache();
   res.json({ data: saved });
 });
 
