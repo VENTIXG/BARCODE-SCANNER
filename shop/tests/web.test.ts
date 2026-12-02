@@ -47,3 +47,19 @@ it.skipIf(!fs.existsSync(`${webDist}/index.html`))('a product page carries its t
   expect((await request(app).get('/checkout')).text).toContain('noindex');
   expect((await request(app).get('/admin/products')).text).toContain('Διαχείριση e-shop');
 });
+
+it.skipIf(!fs.existsSync(`${webDist}/index.html`))('every page carries the shop\'s colour and light/dark choice from the first paint; the home page its picture for link previews', async () => {
+  const before = (await owner.get('/api/admin/appearance')).body.data.appearance;
+  expect((await owner.put('/api/admin/appearance', { ...before, accent: '#f5c518', theme: 'dark' })).status).toBe(200);
+  const home = await request(app).get('/');
+  expect(home.text).toContain('<html lang="el" data-default-theme="dark" style="--brand:#f5c518;--brand-contrast:#111111">');
+  expect(home.text).toContain('<meta property="og:site_name" content="E-shop">');
+  expect(home.text).not.toContain('og:image');
+  const sharp = (await import('sharp')).default;
+  const hero = await sharp({ create: { width: 1200, height: 800, channels: 3, background: '#335544' } }).jpeg().toBuffer();
+  expect((await owner.raw('/api/admin/site-images/hero', hero)).status).toBe(201);
+  expect((await request(app).get('/')).text).toMatch(/<meta property="og:image" content="http:\/\/127\.0\.0\.1:\d+\/site\/hero\?v=\d+">/);
+  // A product page keeps its own picture and type.
+  expect((await request(app).get('/p/dermatini-tsanta')).text).toContain('<meta property="og:type" content="product">');
+  await owner.put('/api/admin/appearance', before);
+});

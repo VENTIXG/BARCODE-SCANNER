@@ -6,7 +6,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db/index.js';
-import { getPublic, listPublic } from '../lib/catalog.js';
+import { getPublic, listPublic, publicCategories } from '../lib/catalog.js';
+import { cardAvailable } from '../lib/payments.js';
+import { siteImageInfo } from '../lib/siteImages.js';
 import { notFound } from '../lib/errors.js';
 import { getSettings } from '../lib/settings.js';
 
@@ -26,6 +28,7 @@ const listQuery = z.object({
   minPrice: amount.optional(),
   maxPrice: amount.optional(),
   available: z.enum(['1', 'true']).optional(),
+  sale: z.enum(['1', 'true']).optional(),
   sort: z.enum(['relevance', 'price_asc', 'price_desc', 'newest']).optional(),
   page: z.coerce.number().int().min(1).max(10_000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(24),
@@ -34,7 +37,7 @@ const listQuery = z.object({
 storeRouter.get('/products', async (req, res) => {
   const q = listQuery.parse(req.query);
   const db = getDb();
-  res.json({ data: await listPublic(db, await getSettings(db), { ...q, available: Boolean(q.available) }) });
+  res.json({ data: await listPublic(db, await getSettings(db), { ...q, available: Boolean(q.available), onSale: Boolean(q.sale) }) });
 });
 
 storeRouter.get('/products/:slug', async (req, res) => {
@@ -45,7 +48,7 @@ storeRouter.get('/products/:slug', async (req, res) => {
 });
 
 storeRouter.get('/categories', async (_req, res) => {
-  res.json({ data: await getDb().all('SELECT name, slug::text AS slug, parent_id, id, sort FROM categories ORDER BY sort, name') });
+  res.json({ data: await publicCategories(getDb()) });
 });
 
 storeRouter.get('/brands', async (_req, res) => {
@@ -53,6 +56,22 @@ storeRouter.get('/brands', async (_req, res) => {
 });
 
 storeRouter.get('/settings', async (_req, res) => {
-  const s = await getSettings(getDb());
-  res.json({ data: { storeMode: s.storeMode, storeName: s.storeName, storeEmail: s.storeEmail, pages: s.pages, currency: 'EUR', locale: 'el-GR' } });
+  const db = getDb();
+  const s = await getSettings(db);
+  // The lowest "free shipping from" of the active ways of shipping, for the banner and the cart.
+  const freeOver = await db.value<string>('SELECT MIN(free_over)::text FROM shipping_methods WHERE active AND free_over IS NOT NULL');
+  res.json({
+    data: {
+      storeMode: s.storeMode,
+      storeName: s.storeName,
+      storeEmail: s.storeEmail,
+      pages: s.pages,
+      currency: 'EUR',
+      locale: 'el-GR',
+      appearance: s.appearance,
+      images: await siteImageInfo(db),
+      freeShippingOver: freeOver ?? null,
+      paymentMethods: (['card', 'bank_transfer', 'cod'] as const).filter((m) => s.paymentMethods[m] && (m !== 'card' || cardAvailable())),
+    },
+  });
 });

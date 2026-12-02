@@ -11,7 +11,8 @@ import express, { type Express } from 'express';
 import { publicBase } from './lib/publicUrl.js';
 import { getDb } from './db/index.js';
 import { getPublic } from './lib/catalog.js';
-import { getSettings } from './lib/settings.js';
+import { contrastOn, getSettings } from './lib/settings.js';
+import { siteImageInfo } from './lib/siteImages.js';
 import { buildFeed, type FeedKind } from './lib/merchantFeeds.js';
 import zlib from 'node:zlib';
 
@@ -126,16 +127,25 @@ export function mountWeb(app: Express) {
         }
       }
       const noindex = s.storeMode !== 'open' || PRIVATE.test(req.path) || status === 404;
+      // The home page's picture for link previews (Appearance), when there is one.
+      if (req.path === '/' && !extra) {
+        const hero = (await siteImageInfo(db)).hero;
+        extra = `<meta property="og:type" content="website"><meta property="og:title" content="${esc(s.storeName)}">` + (hero ? `<meta property="og:image" content="${esc(base + hero.url)}">` : '');
+      }
       const head =
         `<title>${esc(title)}</title>` +
         (description ? `<meta name="description" content="${esc(description)}"><meta property="og:description" content="${esc(description)}">` : '') +
         (noindex ? '<meta name="robots" content="noindex, nofollow">' : '') +
+        `<meta property="og:site_name" content="${esc(s.storeName)}">` +
         extra;
+      // The shop's colour and light/dark choice on <html> itself: the first paint is already right.
+      const look = s.appearance;
+      const htmlTag = `<html lang="el" data-default-theme="${esc(look.theme)}" style="--brand:${esc(look.accent)};--brand-contrast:${contrastOn(look.accent)}">`;
       res
         .status(status)
         .set('Cache-Control', 'no-cache')
         .type('html')
-        .send(indexHtml.replace(/<title>[^<]*<\/title>\s*<!--seo-->/, head));
+        .send(indexHtml.replace(/<title>[^<]*<\/title>\s*<!--seo-->/, head).replace('<html lang="el">', htmlTag));
     } catch (e) {
       next(e);
     }

@@ -13,7 +13,8 @@ import { getAdmin, listAdmin } from '../lib/catalog.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { normDecimal, toCents } from '../lib/money.js';
 import { can, ROLES } from '../lib/permissions.js';
-import { getSettings, saveSettings, settingsSchema } from '../lib/settings.js';
+import { appearanceSchema, getSettings, saveSettings, settingsSchema } from '../lib/settings.js';
+import { SITE_IMAGES, makeSiteCopies, saveSiteImage, siteImageInfo, type SiteImage } from '../lib/siteImages.js';
 import { slugify, uniqueSlug } from '../lib/slug.js';
 import { resolveHeldSnapshot } from '../lib/sync.js';
 import { encrypt } from '../lib/secrets.js';
@@ -437,6 +438,54 @@ adminRouter.put('/settings', requirePermission('settings.manage'), async (req: A
     return s;
   });
   res.json({ data: saved });
+});
+
+// ---- Appearance of the storefront: colours, texts, logo and home picture (lib/siteImages.ts) -------
+
+adminRouter.get('/appearance', requirePermission('dashboard.view'), async (_req, res) => {
+  const db = getDb();
+  res.json({ data: { appearance: (await getSettings(db)).appearance, images: await siteImageInfo(db) } });
+});
+
+adminRouter.put('/appearance', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
+  const body = appearanceSchema.parse(req.body);
+  const saved = await getDb().tx(async (t) => {
+    const s = await saveSettings(t, { appearance: body });
+    await audit(t, actorOf(req), 'SETTINGS.APPEARANCE', 'settings', 'appearance', body);
+    return s.appearance;
+  });
+  res.json({ data: saved });
+});
+
+const siteImageKind = (v: unknown) => {
+  if (!SITE_IMAGES.includes(v as SiteImage)) throw notFound();
+  return v as SiteImage;
+};
+
+adminRouter.post(
+  '/site-images/:kind',
+  requirePermission('settings.manage'),
+  raw({ type: () => true, limit: '15mb' }),
+  async (req: AuthedRequest, res) => {
+    const kind = siteImageKind(req.params.kind);
+    const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const copies = await makeSiteCopies(kind, data);
+    const db = getDb();
+    await db.tx(async (t) => {
+      await saveSiteImage(t, kind, copies);
+      await audit(t, actorOf(req), 'SETTINGS.SITE_IMAGE', 'settings', kind, { bytes: data.length, copies: copies.map((c) => c.width) });
+    });
+    res.status(201).json({ data: (await siteImageInfo(db))[kind] });
+  },
+);
+
+adminRouter.delete('/site-images/:kind', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
+  const kind = siteImageKind(req.params.kind);
+  await getDb().tx(async (t) => {
+    await t.run('DELETE FROM site_images WHERE key = ?', kind);
+    await audit(t, actorOf(req), 'SETTINGS.SITE_IMAGE_REMOVED', 'settings', kind);
+  });
+  res.status(204).end();
 });
 
 // ---- Product feeds for Skroutz and Google (lib/merchantFeeds.ts) --------------------------------

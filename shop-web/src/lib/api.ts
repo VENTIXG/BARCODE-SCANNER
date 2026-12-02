@@ -1,8 +1,9 @@
 /**
  * JSON calls to the shop API. Changing requests carry the CSRF header the server requires.
- * Errors carry the server's code, with the message in Greek (lib/errors.ts).
+ * Errors carry the server's code, with the message in Greek, or English on the storefront when
+ * the visitor chose it (lib/errors.ts).
  */
-import { OFFLINE, greekMessage } from './errors';
+import { errorMessage, offlineMessage } from './errors';
 
 export class ApiError extends Error {
   constructor(
@@ -24,13 +25,13 @@ async function call<T>(method: string, url: string, body?: unknown, raw?: Blob):
   try {
     res = await fetch(url, { method, headers, credentials: 'same-origin', body: raw ?? (body === undefined ? undefined : JSON.stringify(body)) });
   } catch {
-    throw new ApiError(0, OFFLINE, 'NETWORK');
+    throw new ApiError(0, offlineMessage(), 'NETWORK');
   }
   if (res.status === 204) return undefined as T;
   const json = await res.json().catch(() => ({}));
   if (!res.ok) {
     const e = (json as { error?: { message?: string; code?: string; details?: unknown } }).error;
-    throw new ApiError(res.status, greekMessage(res.status, e?.code, e?.message ?? `HTTP ${res.status}`, e?.details), e?.code, e?.details);
+    throw new ApiError(res.status, errorMessage(res.status, e?.code, e?.message ?? `HTTP ${res.status}`, e?.details), e?.code, e?.details);
   }
   return ((json as { data?: T }).data ?? json) as T;
 }

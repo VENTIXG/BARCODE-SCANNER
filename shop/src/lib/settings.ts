@@ -2,6 +2,46 @@ import { z } from 'zod';
 import type { Sql } from '../db/sql.js';
 import { SKROUTZ_AVAILABILITY } from './merchantFeeds.js';
 
+/** A link to the shop's page on a social network: https only, on that network's own site. */
+const social = (hosts: string[]) =>
+  z.union([
+    z.literal(''),
+    z
+      .url({ protocol: /^https$/ })
+      .max(200)
+      .refine((u) => hosts.some((h) => new URL(u).hostname === h || new URL(u).hostname.endsWith(`.${h}`)), 'Not a link to that site'),
+  ]);
+
+export const appearanceSchema = z
+  .object({
+    /** The colour of buttons, links and highlights (#rrggbb). */
+    accent: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    /** The home page's big title, the line under it and the button's words (empty: the defaults). */
+    headline: z.string().trim().max(120),
+    subheadline: z.string().trim().max(300),
+    cta: z.string().trim().max(40),
+    /** A line above the header on every page (e.g. an offer); empty: none. */
+    announcement: z.string().trim().max(160),
+    /** Light, dark, or as the visitor's device is set. */
+    theme: z.enum(['light', 'dark', 'system']),
+    instagram: social(['instagram.com']),
+    facebook: social(['facebook.com']),
+    tiktok: social(['tiktok.com']),
+  })
+  .strict();
+export type Appearance = z.infer<typeof appearanceSchema>;
+
+/** Black or white, whichever reads better on a #rrggbb colour (WCAG relative luminance). */
+export function contrastOn(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  // Contrast with white (1.05 / (l + 0.05)) against contrast with black ((l + 0.05) / 0.05).
+  return 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 ? '#ffffff' : '#111111';
+}
+
 /** Business settings, changed by administrators (routes/admin.ts). */
 export const settingsSchema = z.object({
   /** New products from the warehouse: 'draft' (reviewed first) or 'auto' (published when they have a price). */
@@ -36,6 +76,8 @@ export const settingsSchema = z.object({
   merchantFeeds: z.object({ skroutz: z.boolean(), google: z.boolean(), skroutzAvailability: z.enum(SKROUTZ_AVAILABILITY) }).strict(),
   /** Texts of the information pages (about, contact, shipping, faq, terms, privacy), written by the owner. */
   pages: z.partialRecord(z.enum(['about', 'contact', 'shipping', 'faq', 'terms', 'privacy']), z.string().max(50_000)),
+  /** How the storefront looks (Appearance in the admin); the logo and the home picture are files (lib/siteImages.ts). */
+  appearance: appearanceSchema,
 });
 export type Settings = z.infer<typeof settingsSchema>;
 
@@ -57,12 +99,19 @@ export const DEFAULT_SETTINGS: Settings = {
   twoFactorForAdmins: false,
   merchantFeeds: { skroutz: false, google: false, skroutzAvailability: 'Διαθέσιμο από 1 έως 3 ημέρες' },
   pages: {},
+  appearance: { accent: '#1f5c4b', headline: '', subheadline: '', cta: '', announcement: '', theme: 'system', instagram: '', facebook: '', tiktok: '' },
 };
 
 export async function getSettings(t: Sql): Promise<Settings> {
   const rows = await t.all<{ key: string; value: unknown }>('SELECT key, value FROM settings');
-  const stored = Object.fromEntries(rows.map((r) => [r.key, r.value]));
-  return settingsSchema.parse({ ...DEFAULT_SETTINGS, ...stored });
+  const stored = Object.fromEntries(rows.map((r) => [r.key, r.value])) as Partial<Settings>;
+  // Groups get any field added by a later version from the defaults.
+  return settingsSchema.parse({
+    ...DEFAULT_SETTINGS,
+    ...stored,
+    merchantFeeds: { ...DEFAULT_SETTINGS.merchantFeeds, ...stored.merchantFeeds },
+    appearance: { ...DEFAULT_SETTINGS.appearance, ...stored.appearance },
+  });
 }
 
 export async function saveSettings(t: Sql, patch: Partial<Settings>) {

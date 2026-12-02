@@ -26,6 +26,9 @@ export interface SellableProduct {
   available: number;
   sellable: boolean;
   has_variants: boolean;
+  /** For the cart's picture and link: the product's own page (a size's: its parent's). */
+  slug: string;
+  image_id: number | null;
 }
 
 export interface QuoteLine {
@@ -43,6 +46,8 @@ export interface QuoteLine {
   tax: number;
   total: number;
   available: number;
+  slug: string;
+  imageId: number | null;
 }
 
 export interface Problem {
@@ -80,7 +85,10 @@ export async function sellable(t: Sql, productId: number, buffer: number, lock =
             (p.wh_status = 'ACTIVE' AND p.status <> 'ARCHIVED'
               AND ((p.parent_id IS NULL AND p.status = 'PUBLISHED')
                 OR (par.id IS NOT NULL AND par.status = 'PUBLISHED' AND par.wh_status = 'ACTIVE'))) AS sellable,
-            EXISTS (SELECT 1 FROM products v WHERE v.parent_id = p.id AND v.wh_status = 'ACTIVE' AND v.status <> 'ARCHIVED') AS has_variants
+            EXISTS (SELECT 1 FROM products v WHERE v.parent_id = p.id AND v.wh_status = 'ACTIVE' AND v.status <> 'ARCHIVED') AS has_variants,
+            COALESCE(par.slug, p.slug)::text AS slug,
+            (SELECT im.id FROM product_images im WHERE im.product_id IN (p.id, par.id)
+              ORDER BY (im.product_id = p.id) DESC, im.is_main DESC, im.sort, im.id LIMIT 1) AS image_id
        FROM products p
        JOIN inventory i ON i.product_id = p.id
        LEFT JOIN products par ON par.id = p.parent_id
@@ -158,6 +166,8 @@ export async function quote(t: Sql, settings: Settings, input: QuoteInput): Prom
       taxRate: rate,
       tax: 0,
       total: unit * quantity,
+      slug: p.slug,
+      imageId: p.image_id,
       available: Math.floor(p.available),
     });
   }
@@ -257,6 +267,8 @@ export function presentQuote(q: Quote) {
       tax: m(l.tax),
       total: m(l.total),
       available: l.available,
+      slug: l.slug,
+      image: l.imageId ? `/media/${l.imageId}` : null,
     })),
     problems: q.problems,
     subtotal: m(q.subtotal),

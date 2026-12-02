@@ -37,6 +37,8 @@ export interface PublicQuery {
   minPrice?: string;
   maxPrice?: string;
   available?: boolean;
+  /** Only products with a sale price. */
+  onSale?: boolean;
   sort?: 'relevance' | 'price_asc' | 'price_desc' | 'newest';
   page: number;
   pageSize: number;
@@ -77,6 +79,7 @@ export async function listPublic(t: Sql, settings: Settings, query: PublicQuery)
     params.brand = query.brand;
     where += ' AND b.slug = @brand';
   }
+  if (query.onSale) where += ` AND p.discount_price < ${PRICE}`;
   if (query.minPrice) {
     params.minPrice = query.minPrice;
     where += ` AND COALESCE(p.discount_price, ${PRICE}) >= @minPrice::numeric`;
@@ -103,7 +106,8 @@ export async function listPublic(t: Sql, settings: Settings, query: PublicQuery)
             b.name::text AS brand, b.slug::text AS brand_slug, c.name AS category, c.slug::text AS category_slug,
             ${PRICE}::text AS price, (CASE WHEN p.discount_price < ${PRICE} THEN p.discount_price END)::text AS sale_price, p.currency,
             ${AVAILABLE}::text AS available, var.n AS variants,
-            (SELECT im.id FROM product_images im WHERE im.product_id = p.id ORDER BY im.is_main DESC, im.sort, im.id LIMIT 1) AS image_id
+            (SELECT im.id FROM product_images im WHERE im.product_id = p.id ORDER BY im.is_main DESC, im.sort, im.id LIMIT 1) AS image_id,
+            (SELECT im.id FROM product_images im WHERE im.product_id = p.id ORDER BY im.is_main DESC, im.sort, im.id OFFSET 1 LIMIT 1) AS hover_image_id
        FROM page JOIN products p ON p.id = page.id
        JOIN inventory i ON i.product_id = p.id
        LEFT JOIN brands b ON b.id = p.brand_id
@@ -137,7 +141,33 @@ function toPublic(r: Record<string, unknown>) {
     inStock: available > 0,
     hasVariants: Number(r.variants) > 0,
     image: r.image_id ? `/media/${String(r.image_id)}` : null,
+    /** The second photo, shown when the pointer is over the card. */
+    hoverImage: r.hover_image_id ? `/media/${String(r.hover_image_id)}` : null,
   };
+}
+
+/**
+ * The categories with what the storefront shows of them: how many products are on the site in
+ * each (subcategories included) and a picture (the newest such product's photo).
+ */
+export async function publicCategories(t: Sql) {
+  const rows = await t.all<{ id: number; name: string; slug: string; parent_id: number | null; sort: number; products: number; image_id: number | null }>(
+    `WITH RECURSIVE tree AS (
+       SELECT id AS root, id FROM categories
+       UNION ALL
+       SELECT tree.root, c.id FROM categories c JOIN tree ON c.parent_id = tree.id
+     ),
+     shown AS (
+       SELECT tree.root, p.id, p.created_at FROM tree JOIN products p ON p.category_id = tree.id WHERE ${PUBLIC_WHERE}
+     )
+     SELECT c.id, c.name, c.slug::text AS slug, c.parent_id, c.sort,
+            (SELECT COUNT(*)::int FROM shown WHERE shown.root = c.id) AS products,
+            (SELECT im.id FROM shown JOIN product_images im ON im.product_id = shown.id
+              WHERE shown.root = c.id ORDER BY shown.created_at DESC, shown.id DESC, im.is_main DESC, im.sort, im.id LIMIT 1) AS image_id
+       FROM categories c
+      ORDER BY c.sort, c.name`,
+  );
+  return rows.map((r) => ({ ...r, image: r.image_id ? `/media/${r.image_id}` : null, image_id: undefined }));
 }
 
 export async function getPublic(t: Sql, settings: Settings, slug: string) {

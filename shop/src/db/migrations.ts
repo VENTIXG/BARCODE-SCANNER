@@ -738,6 +738,24 @@ export const migrations: Migration[] = [
     DROP INDEX IF EXISTS ix_products_sku;
     `,
   },
+  {
+    version: 12,
+    name: 'site_images',
+    sql: /* sql */ `
+    -- The shop's own pictures (lib/siteImages.ts): the logo and the large picture of the home
+    -- page, uploaded in the admin (Appearance). Kept only as WebP copies in a few widths, made
+    -- when uploaded; /site/logo and /site/hero serve them to everyone (they are the shop's face).
+    CREATE TABLE site_images (
+      key         TEXT    NOT NULL CHECK (key IN ('logo', 'hero')),
+      width       INTEGER NOT NULL CHECK (width > 0),
+      height      INTEGER NOT NULL CHECK (height > 0),
+      bytes       INTEGER NOT NULL,
+      data        BYTEA   NOT NULL,
+      created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (key, width)
+    );
+    `,
+  },
 ];
 
 export const latestSchemaVersion = Math.max(...migrations.map((m) => m.version));

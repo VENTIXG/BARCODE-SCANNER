@@ -1,49 +1,156 @@
 @import 'tailwindcss';
 
-/* Design tokens: one neutral palette, one accent. Dark mode follows the system. */
-@theme {
-  --color-bg: #f7f7f5;
-  --color-surface: #ffffff;
-  --color-surface-2: #f1f1ee;
-  --color-line: #e4e4df;
-  --color-line-strong: #cfcfc8;
-  --color-fg: #1c1c1a;
-  --color-fg-2: #55554f;
-  --color-muted: #8a8a82;
-  --color-accent: #1f4f46;
-  --color-accent-hover: #173d36;
-  --color-accent-soft: #e3eeeb;
-  --color-ok: #2f7d4f;
-  --color-ok-soft: #e6f2ea;
-  --color-warn: #9a6400;
-  --color-warn-soft: #fbf0dc;
-  --color-bad: #b3261e;
-  --color-bad-soft: #fbe8e6;
-  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
-  --font-display: 'Iowan Old Style', 'Palatino Linotype', Palatino, Georgia, serif;
+/*
+ * Design tokens shared by the storefront and the admin. Light and dark are chosen by
+ * public/theme.js before the page paints (data-theme on <html>): the visitor's choice, else
+ * the shop's (Appearance), else the device's. The brand colour (--brand) comes from the
+ * shop's Appearance settings, set on <html> by the server and again by the app.
+ */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+:root {
+  --brand: #1f5c4b;
+  --brand-contrast: #ffffff;
+  color-scheme: light;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-bg: #141413;
-    --color-surface: #1c1c1a;
-    --color-surface-2: #242421;
-    --color-line: #2f2f2b;
-    --color-line-strong: #3d3d38;
-    --color-fg: #ecece7;
-    --color-fg-2: #b9b9b1;
-    --color-muted: #87877f;
-    --color-accent: #7fbfae;
-    --color-accent-hover: #9dd1c3;
-    --color-accent-soft: #1f2f2b;
-    --color-ok: #7cc49a;
-    --color-ok-soft: #1c2b22;
-    --color-warn: #e0b265;
-    --color-warn-soft: #2e2617;
-    --color-bad: #f0918a;
-    --color-bad-soft: #321d1b;
+@theme {
+  --color-bg: #f7f6f2;
+  --color-surface: #ffffff;
+  --color-surface-2: #f0eee8;
+  --color-surface-3: #e7e4dc;
+  --color-line: #e4e1d9;
+  --color-line-strong: #cdc8bc;
+  --color-fg: #15130f;
+  --color-fg-2: #4f4a42;
+  --color-muted: #8a8478;
+  --color-ok: #23784a;
+  --color-ok-soft: #e4f2e9;
+  --color-warn: #995f00;
+  --color-warn-soft: #fbf0db;
+  --color-bad: #b42318;
+  --color-bad-soft: #fbe9e6;
+  --color-sale: #c4291c;
+
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --font-display: 'Noto Serif Display Variable', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --animate-marquee: marquee var(--marquee-duration, 40s) linear infinite;
+  --animate-fade-up: fade-up 0.7s var(--ease-out-expo) both;
+  --animate-fade-in: fade-in 0.4s ease-out both;
+  --animate-pop: pop 0.45s var(--ease-spring) both;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-ken-burns: ken-burns 18s ease-out both;
+  --animate-float: float 7s ease-in-out infinite;
+
+  @keyframes marquee {
+    from { transform: translateX(0); }
+    to { transform: translateX(-50%); }
+  }
+  @keyframes fade-up {
+    from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes pop {
+    0% { transform: scale(0.6); }
+    100% { transform: scale(1); }
+  }
+  @keyframes shimmer {
+    from { background-position: 150% 0; }
+    to { background-position: -50% 0; }
+  }
+  @keyframes ken-burns {
+    from { transform: scale(1.08); }
+    to { transform: scale(1); }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0) rotate(var(--tilt, 0deg)); }
+    50% { transform: translateY(-10px) rotate(var(--tilt, 0deg)); }
   }
 }
 
-html { background: var(--color-bg); color: var(--color-fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-.tabular { font-variant-numeric: tabular-nums; }
+/* The brand colour and its tints follow --brand; in dark mode it is lifted for contrast. */
+@theme inline {
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-brand: var(--brand);
+}
+:root {
+  --accent: var(--brand);
+  --accent-hover: color-mix(in oklab, var(--brand) 82%, black);
+  --accent-soft: color-mix(in oklab, var(--brand) 11%, white);
+  --on-accent: var(--brand-contrast);
+}
+
+:root[data-theme='dark'] {
+  --color-bg: #0f0e0c;
+  --color-surface: #171613;
+  --color-surface-2: #201e1a;
+  --color-surface-3: #2a2722;
+  --color-line: #2c2924;
+  --color-line-strong: #3d3932;
+  --color-fg: #f2eee6;
+  --color-fg-2: #c3bcb0;
+  --color-muted: #8f887c;
+  --color-ok: #7fcf9f;
+  --color-ok-soft: #17291f;
+  --color-warn: #e6b867;
+  --color-warn-soft: #2d2416;
+  --color-bad: #f2968c;
+  --color-bad-soft: #331c19;
+  --color-sale: #ff7a69;
+  --accent: color-mix(in oklab, var(--brand) 55%, white);
+  --accent-hover: color-mix(in oklab, var(--brand) 40%, white);
+  --accent-soft: color-mix(in oklab, var(--brand) 22%, #171613);
+  /* The lifted colour is light whatever the brand: dark words on it. */
+  --on-accent: #0f0e0c;
+}
+
+/* The order page's check mark draws itself. */
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+html {
+  background: var(--color-bg);
+  color: var(--color-fg);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  font-feature-settings: 'cv11', 'ss01';
+}
+body {
+  background: var(--color-bg);
+}
+::selection {
+  background: color-mix(in oklab, var(--accent) 28%, transparent);
+}
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

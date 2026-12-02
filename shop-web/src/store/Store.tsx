@@ -1,7 +1,14 @@
-import { useState, type FormEvent } from 'react';
-import { Link, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
-import { Search, ShoppingBag, User } from 'lucide-react';
-import { useCart, useCategories, useSettings } from './data';
+import { useEffect } from 'react';
+import { Link, Route, Routes, useLocation } from 'react-router-dom';
+import { useSettings } from './data';
+import { useT, useTitle } from './i18n';
+import { Display, Loading, btnClass } from './kit';
+import { applyBrand } from './theme';
+import { UiProvider } from './ui-state';
+import { Announcement, Header, Logo, MenuSheet } from './layout/Header';
+import { Footer } from './layout/Footer';
+import { CartDrawer } from './layout/CartDrawer';
+import { SearchPanel } from './layout/SearchPanel';
 import { Home } from './pages/Home';
 import { Catalog } from './pages/Catalog';
 import { ProductPage } from './pages/Product';
@@ -10,65 +17,90 @@ import { Checkout } from './pages/Checkout';
 import { OrderPage } from './pages/Order';
 import { Account } from './pages/Account';
 import { InfoPage } from './pages/Info';
-import { Spinner } from '../lib/ui';
-
-const INFO: [string, string][] = [['about', 'Ποιοι είμαστε'], ['contact', 'Επικοινωνία'], ['shipping', 'Αποστολές & επιστροφές'], ['faq', 'Συχνές ερωτήσεις'], ['terms', 'Όροι χρήσης'], ['privacy', 'Προσωπικά δεδομένα']];
 
 export function Store() {
   const settings = useSettings();
-  if (settings.isLoading) return <Spinner />;
+  const s = settings.data;
+  useEffect(() => {
+    if (s) applyBrand(s.appearance.accent, s.appearance.theme);
+  }, [s]);
+  if (settings.isLoading) return <Loading className="min-h-screen" />;
+  if (!s) return <Offline />;
   const preview = new URLSearchParams(location.search).has('preview') || sessionStorage.getItem('preview') === '1';
   if (preview) sessionStorage.setItem('preview', '1');
-  if (settings.data?.storeMode !== 'open' && !preview && !location.pathname.startsWith('/order/')) return <ComingSoon name={settings.data?.storeName ?? ''} />;
-  return <Shell />;
+  if (s.storeMode !== 'open' && !preview && !location.pathname.startsWith('/order/')) return <ComingSoon />;
+  return (
+    <UiProvider>
+      <Shell />
+    </UiProvider>
+  );
 }
 
-function ComingSoon({ name }: { name: string }) {
+function Offline() {
+  const { t } = useT();
   return (
     <main className="flex min-h-screen flex-col items-center justify-center p-6 text-center">
-      <p className="text-sm tracking-[0.3em] text-muted uppercase">{name}</p>
-      <h1 className="mt-4 font-display text-4xl sm:text-6xl">Σύντομα κοντά σας</h1>
-      <p className="mt-4 max-w-md text-fg-2">Ετοιμάζουμε το ηλεκτρονικό μας κατάστημα.</p>
+      <p className="font-display text-3xl">{t('Το κατάστημα δεν απαντά αυτή τη στιγμή')}</p>
+      <p className="mt-3 text-fg-2">{t('Δοκιμάστε ξανά σε λίγο.')}</p>
     </main>
   );
 }
 
-function Shell() {
-  const settings = useSettings().data!;
-  const cart = useCart();
-  const categories = useCategories();
-  const navigate = useNavigate();
-  const [q, setQ] = useState('');
-  const count = cart.data?.lines.reduce((a, l) => a + l.quantity, 0) ?? 0;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (q.trim()) navigate(`/search?q=${encodeURIComponent(q.trim())}`);
-  };
-  const top = categories.data?.filter((c) => !c.parent_id).slice(0, 7) ?? [];
+function ComingSoon() {
+  const { t } = useT();
+  const s = useSettings().data!;
+  useTitle(s.storeName);
   return (
-    <div className="flex min-h-screen flex-col">
-      <header className="sticky top-0 z-30 border-b border-line bg-bg/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-4 px-4">
-          <Link to="/" className="font-display text-xl tracking-tight whitespace-nowrap">{settings.storeName}</Link>
-          <form onSubmit={submit} className="relative ml-auto hidden max-w-md flex-1 sm:block" role="search">
-            <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-muted" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Αναζήτηση προϊόντων" aria-label="Αναζήτηση" className="h-9 w-full rounded-full border border-line bg-surface pr-3 pl-9 text-sm focus:border-accent focus:outline-none" />
-          </form>
-          <Link to="/account" className="ml-auto rounded-full p-2 hover:bg-surface-2 sm:ml-0" aria-label="Ο λογαριασμός μου"><User className="size-5" /></Link>
-          <Link to="/cart" className="relative rounded-full p-2 hover:bg-surface-2" aria-label={`Καλάθι, ${count} τεμάχια`}>
-            <ShoppingBag className="size-5" />
-            {count > 0 && <span className="absolute -top-0.5 -right-0.5 flex size-5 items-center justify-center rounded-full bg-accent text-[11px] font-semibold text-white dark:text-bg">{count}</span>}
-          </Link>
-        </div>
-        <nav className="mx-auto flex max-w-7xl gap-5 overflow-x-auto px-4 pb-3 text-sm whitespace-nowrap text-fg-2" aria-label="Κατηγορίες">
-          <NavLink to="/shop" className={({ isActive }) => (isActive ? 'text-fg' : 'hover:text-fg')}>Όλα</NavLink>
-          {top.map((c) => <NavLink key={c.slug} to={`/c/${c.slug}`} className={({ isActive }) => (isActive ? 'text-fg' : 'hover:text-fg')}>{c.name}</NavLink>)}
-        </nav>
-        <form onSubmit={submit} className="px-4 pb-3 sm:hidden" role="search">
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Αναζήτηση προϊόντων" aria-label="Αναζήτηση" className="h-9 w-full rounded-full border border-line bg-surface px-4 text-sm" />
-        </form>
-      </header>
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8">
+    <main className="relative flex min-h-[100dvh] flex-col items-center justify-center overflow-hidden p-6 text-center">
+      <div className="pointer-events-none absolute -top-1/3 left-1/2 size-[70vmax] -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--accent)_22%,transparent),transparent)] blur-2xl" aria-hidden />
+      <div className="relative animate-fade-up">
+        <Logo className="mx-auto" />
+        <Display text={t('Σύντομα κοντά σας')} className="mt-10 text-[clamp(44px,9vw,120px)] leading-[0.95]" />
+        <p className="mx-auto mt-6 max-w-md text-lg text-fg-2">{t('Ετοιμάζουμε το ηλεκτρονικό μας κατάστημα.')}</p>
+        {s.storeEmail && (
+          <a href={`mailto:${s.storeEmail}`} className={btnClass('outline', 'md', 'mt-10')}>
+            {s.storeEmail}
+          </a>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function NotFound() {
+  const { t } = useT();
+  useTitle(t('Η σελίδα δεν βρέθηκε'));
+  return (
+    <div className="mx-auto flex max-w-xl flex-col items-center px-4 py-28 text-center">
+      <p className="font-display text-[120px] leading-none font-light tracking-[-0.05em] text-fg/15">404</p>
+      <h1 className="mt-4 font-display text-4xl tracking-[-0.02em]">{t('Η σελίδα δεν βρέθηκε')}</h1>
+      <p className="mt-3 text-fg-2">{t('Ίσως άλλαξε διεύθυνση ή δεν υπάρχει πια.')}</p>
+      <Link to="/" className={btnClass('ink', 'lg', 'mt-8')}>
+        {t('Στην αρχική')}
+      </Link>
+    </div>
+  );
+}
+
+function Shell() {
+  const { t } = useT();
+  const s = useSettings().data!;
+  const { pathname } = useLocation();
+  const home = pathname === '/';
+  const checkout = pathname === '/checkout';
+  // Every new page starts at its top.
+  // A block body: scrollTo returns a Promise in newer browsers, which an effect must not return.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [pathname]);
+  return (
+    <div id="top" className="flex min-h-screen flex-col">
+      <a href="#main" className="sr-only z-[70] rounded-full bg-fg px-4 py-2 text-bg focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
+        {t('Μετάβαση στο περιεχόμενο')}
+      </a>
+      {!checkout && <Announcement />}
+      <Header overlay={home && !!s.images.hero} minimal={checkout} />
+      <main id="main" className="flex-1">
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/shop" element={<Catalog />} />
@@ -81,22 +113,13 @@ function Shell() {
           <Route path="/order/:number" element={<OrderPage />} />
           <Route path="/account/*" element={<Account />} />
           <Route path="/info/:page" element={<InfoPage />} />
-          <Route path="*" element={<div className="py-20 text-center"><h1 className="font-display text-3xl">Η σελίδα δεν βρέθηκε</h1><Link to="/" className="mt-4 inline-block text-accent hover:underline">Στην αρχική</Link></div>} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
-      <footer className="border-t border-line">
-        <div className="mx-auto grid max-w-7xl gap-6 px-4 py-10 text-sm text-fg-2 sm:grid-cols-3">
-          <div>
-            <div className="font-display text-lg text-fg">{settings.storeName}</div>
-            {settings.storeEmail && <a href={`mailto:${settings.storeEmail}`} className="mt-2 block hover:text-fg">{settings.storeEmail}</a>}
-          </div>
-          <ul className="space-y-1.5 sm:col-span-2 sm:columns-2">
-            {INFO.filter(([k]) => settings.pages?.[k]).map(([k, label]) => <li key={k}><Link to={`/info/${k}`} className="hover:text-fg">{label}</Link></li>)}
-          </ul>
-        </div>
-      </footer>
+      {!checkout && <Footer />}
+      <CartDrawer />
+      <SearchPanel />
+      <MenuSheet />
     </div>
   );
 }
-
-export const INFO_PAGES = Object.fromEntries(INFO);

@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import { config } from './config.js';
 import { getDb } from './db/index.js';
 import { variantFor } from './lib/thumbnails.js';
+import { SITE_IMAGES, siteImageFor, type SiteImage } from './lib/siteImages.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { requireAdmin } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.js';
@@ -125,6 +126,27 @@ export function createApp() {
         'X-Content-Type-Options': 'nosniff',
       });
       res.send(Buffer.from(img!.data));
+    } catch (e) {
+      next(e);
+    }
+  });
+
+  // The shop's logo and home picture (lib/siteImages.ts): public, like the shop's sign.
+  app.get('/site/:kind', async (req, res, next) => {
+    try {
+      const kind = req.params.kind;
+      if (!SITE_IMAGES.includes(kind as SiteImage)) return res.status(404).end();
+      const wanted = Number(req.query.w);
+      const img = await siteImageFor(getDb(), kind as SiteImage, Number.isInteger(wanted) && wanted > 0 && wanted <= 4000 ? wanted : null);
+      if (!img) return res.status(404).set('Cache-Control', 'no-store').end();
+      // The address carries the version: an old one is answered, but not kept long.
+      const current = req.query.v === img.version;
+      res.set({
+        'Content-Type': 'image/webp',
+        'Cache-Control': current ? 'public, max-age=31536000, immutable' : 'public, max-age=300',
+        'X-Content-Type-Options': 'nosniff',
+      });
+      res.send(Buffer.from(img.data));
     } catch (e) {
       next(e);
     }
