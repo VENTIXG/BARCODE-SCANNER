@@ -1,6 +1,6 @@
 # E-shop test report
 
-**Date:** 2026-12-01 (version 1.6.1).
+**Date:** 2026-12-02 (version 1.7.0).
 
 **Environment:**
 - Linux container, Node 22.23.
@@ -8,7 +8,7 @@
   on PostgreSQL 18.
 - Chromium (Playwright) for the browser test.
 - Docker 29.9: the shop image with PostgreSQL 18.7 and Caddy 2.11; OWASP ZAP (stable release
-  of 2026-11-03).
+  of 2026-11-03); VersityGW 1.8.0 as the S3-compatible cloud storage.
 
 Every number below comes from runs in this environment. CI runs the same suites on every
 change.
@@ -24,15 +24,23 @@ change.
 | `commerce-e2e.test.ts`: orders with the real warehouse and an imitation of Stripe's API | 19 passed |
 | `email.test.ts`: mail server checked before saving, queue, retries, refusals, outages, 48-hour limit, sending again, environment settings, error wording | 24 passed |
 | `backup.test.ts`: exact round trip of every table, sign-out, damaged and newer files refused, older backups, retention, admin routes; PostgreSQL ↔ built-in in both directions | 11 passed |
-| `security.test.ts`: every admin route as every role, without a session and without the CSRF header; customers' data isolation; forged, expired and cross-audience tokens; headers, CSP, cookies, CORS; body limits, malformed input, SQL and wildcards in searches; disguised uploads; rate limits; no private field in the store API | 502 passed |
+| `offsite.test.ts`: copies in cloud storage: encryption (a wrong passphrase refused), the first and later uploads, the bucket keeping `S3_KEEP`, the admin's view and upload, a new server restoring from the bucket, failures recorded and cleared | 9 passed |
+| `security.test.ts`: every admin route as every role, without a session and without the CSRF header; customers' data isolation; forged, expired and cross-audience tokens; headers, CSP, cookies, CORS; body limits, malformed input, SQL and wildcards in searches; disguised uploads; rate limits; no private field in the store API | 559 passed |
 | `two-factor.test.ts`: RFC 6238 vectors, set-up, tickets, replay, recovery codes, lockout, required for administrators (only by one who uses it, and then not turned off), reset | 16 passed |
-| `cli.test.ts`: `reset-two-factor` from the server's command line | 1 passed |
+| `cli.test.ts`: the server's command line: `reset-two-factor`, `reset-password`, labelled backups, schema versions, `restore --reset` of a database a newer version had upgraded, cloud commands without settings | 5 passed |
 | `imports.test.ts`: XXE, SSRF, Excel/CSV/XLS/XML imports, staged products, images, feeds (H, L) | 16 passed |
-| `web.test.ts`: robots, sitemap, server-rendered SEO | 3 passed |
-| **Shop total** | **638 / 638** on PostgreSQL 16. **637 / 637** on the built-in database, where the one cross-engine test needs a server and is skipped. |
-| `server/tests/*`: the warehouse, including the outbox, the e-shop connection, the route matrix (every route as every role), two-step sign-in and the Greek translations | 508 passed, 6 skipped (S3 tests; they run in CI), on both databases |
-| `e2e/shop.e2e.mjs`: real browser (see below) | passed |
-| `e2e/two-factor.e2e.mjs`: two-step sign-in in the warehouse app, in a real browser | 4 passed |
+| `storefront.test.ts`: the new storefront's data: the Appearance settings (colours, links and themes checked, CSS and look-alike sites refused), logo and home picture (sizes, rotation, trimming, refused files), sale lists, categories, shipping and payment, cart lines, text colour on the brand colour | 35 passed |
+| `storefront-i18n.test.ts`: every Greek text of the storefront has its English one, with the same placeholders | 4 passed |
+| `merchant-feeds.test.ts`: Skroutz and Google Shopping files | 12 passed |
+| `tracking.test.ts`: courier tracking links | 4 passed |
+| `accounting.test.ts`: receipt or invoice at checkout, the accountant's Excel file | 8 passed |
+| `privacy.test.ts`: a customer's data download and account deletion (GDPR) | 6 passed |
+| `thumbnails.test.ts`: smaller WebP copies of product images, served by width | 9 passed |
+| `web.test.ts`: robots, sitemap, server-rendered SEO, the shop's colour and light/dark choice from the first paint | 4 passed |
+| **Shop total** | **787 / 787** on PostgreSQL 16. **786 / 786** on the built-in database, where the one cross-engine test needs a server and is skipped. 149 more than in 1.6.1. |
+| `server/tests/*`: the warehouse, including the outbox, the e-shop connection, the route matrix (every route as every role), two-step sign-in, cloud copies and the Greek translations | 513 passed and 1 skipped on each database: each run skips the one test that is only for the other database |
+| `npm run e2e`: every browser test (two PCs, every form, invoices, imports, every screen, a warehouse day, two-step sign-in, the e-shop) | 50 / 50 passed |
+| `deploy/test/shop-lifecycle.sh`: the e-shop server's whole life in Docker (see below), with cloud copies | 73 / 73 checks passed |
 | `deploy/test/shop-docker.sh`: the shop in Docker (see below), with the OWASP ZAP scan | passed; ZAP: 0 failures, 59 checks passed |
 | Typecheck: server, client, shop, shop-web | passed |
 
