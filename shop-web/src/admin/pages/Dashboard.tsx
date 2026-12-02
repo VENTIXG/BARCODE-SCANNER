@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { money, qty, when } from '../../lib/format';
 import { Badge, Card, ErrorBox, Skeleton, Table, Td, Th } from '../../lib/ui';
+import clsx from 'clsx';
+import { AlertTriangle, Boxes, CalendarDays, ClipboardList, Euro, FilePen, Globe, Layers, PackageX, TrendingUp, Wallet } from 'lucide-react';
 import { PageTitle } from '../App';
 
 interface Dash {
@@ -19,14 +21,26 @@ interface Dash {
   recentMovements: { created_at: string; type: string; before: string; after: string; product_id: number; sku: string; title: string }[];
 }
 
-function Stat({ label, value, to, tone }: { label: string; value: React.ReactNode; to?: string; tone?: 'bad' | 'warn' }) {
+function Stat({ label, value, to, tone, icon: Icon }: { label: string; value: React.ReactNode; to?: string; tone?: 'bad' | 'warn'; icon: typeof Boxes }) {
   const body = (
-    <div className="rounded-lg border border-line bg-surface p-4 transition-colors hover:border-line-strong">
-      <div className="text-xs text-muted">{label}</div>
-      <div className={`mt-1 text-2xl font-semibold tabular ${tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : ''}`}>{value}</div>
+    <div
+      className={clsx(
+        'group h-full rounded-2xl border bg-surface p-5 shadow-[0_1px_2px_rgb(0_0_0/0.03)] transition-all duration-200',
+        to && 'hover:-translate-y-0.5 hover:shadow-[0_12px_30px_-18px_rgb(0_0_0/0.25)]',
+        tone === 'bad' ? 'border-bad/30' : tone === 'warn' ? 'border-warn/30' : 'border-line',
+      )}
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[12.5px] text-fg-2">{label}</span>
+        <span className={clsx('flex size-8 items-center justify-center rounded-lg', tone === 'bad' ? 'bg-bad-soft text-bad' : tone === 'warn' ? 'bg-warn-soft text-warn' : 'bg-accent-soft text-accent')}>
+          <Icon className="size-4" strokeWidth={1.8} aria-hidden />
+        </span>
+      </div>
+      <div className={clsx('mt-3 text-[28px] leading-none font-semibold tracking-[-0.02em] tabular', tone === 'bad' ? 'text-bad' : tone === 'warn' ? 'text-warn' : '')}>{value}</div>
+      {to && <div className="mt-3 text-xs text-muted transition-colors group-hover:text-fg">Προβολή →</div>}
     </div>
   );
-  return to ? <Link to={to}>{body}</Link> : body;
+  return to ? <Link to={to} className="block">{body}</Link> : body;
 }
 
 export function Dashboard() {
@@ -38,20 +52,21 @@ export function Dashboard() {
     <>
       <PageTitle title="Πίνακας" subtitle="Όλα τα νούμερα από τη βάση, τώρα." />
       {!x ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-20" />)}</div>
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-4">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-32" />)}</div>
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Stat label="Προϊόντα" value={x.products} to="/products" />
-            <Stat label="Δημοσιευμένα" value={x.published} to="/products?status=PUBLISHED" />
-            <Stat label="Πρόχειρα" value={x.drafts} to="/products?status=DRAFT" />
-            <Stat label="Χωρίς απόθεμα" value={x.out_of_stock} to="/products?stock=out" tone={x.out_of_stock ? 'warn' : undefined} />
-            <Stat label="Ανοιχτές παραγγελίες" value={x.orders.open} to="/orders" />
-            <Stat label="Θέλουν έλεγχο" value={x.orders.attention} to="/orders?attention=1" tone={x.orders.attention ? 'bad' : undefined} />
-            <Stat label="Τεμάχια σε απόθεμα" value={qty(x.units)} />
-            <Stat label="Αξία σε τιμή πώλησης" value={money(x.selling_value)} />
-            {x.purchase_value !== undefined && <Stat label="Αξία σε τιμή αγοράς" value={money(x.purchase_value)} />}
-            {x.orders.revenue_30d != null && <Stat label="Έσοδα 30 ημερών" value={money(x.orders.revenue_30d)} />}
+          <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
+            <Stat icon={ClipboardList} label="Ανοιχτές παραγγελίες" value={x.orders.open} to="/orders" />
+            <Stat icon={AlertTriangle} label="Θέλουν έλεγχο" value={x.orders.attention} to="/orders?attention=1" tone={x.orders.attention ? 'bad' : undefined} />
+            <Stat icon={CalendarDays} label="Παραγγελίες σήμερα" value={x.orders.today} to="/orders" />
+            {x.orders.revenue_30d != null ? <Stat icon={TrendingUp} label="Έσοδα 30 ημερών" value={money(x.orders.revenue_30d)} /> : <Stat icon={Boxes} label="Προϊόντα" value={x.products} to="/products" />}
+            {x.orders.revenue_30d != null && <Stat icon={Boxes} label="Προϊόντα" value={x.products} to="/products" />}
+            <Stat icon={Globe} label="Δημοσιευμένα" value={x.published} to="/products?status=PUBLISHED" />
+            <Stat icon={FilePen} label="Πρόχειρα" value={x.drafts} to="/products?status=DRAFT" />
+            <Stat icon={PackageX} label="Χωρίς απόθεμα" value={x.out_of_stock} to="/products?stock=out" tone={x.out_of_stock ? 'warn' : undefined} />
+            <Stat icon={Layers} label="Τεμάχια σε απόθεμα" value={qty(x.units)} />
+            <Stat icon={Euro} label="Αξία σε τιμή πώλησης" value={money(x.selling_value)} />
+            {x.purchase_value !== undefined && <Stat icon={Wallet} label="Αξία σε τιμή αγοράς" value={money(x.purchase_value)} />}
           </div>
           <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_2fr]">
             <Card title="Συγχρονισμός αποθήκης">

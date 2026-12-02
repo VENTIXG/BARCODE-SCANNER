@@ -8,7 +8,7 @@ import { money } from '../../lib/format';
 import { sized } from '../../lib/images';
 import { PROBLEM, useCart, useMe, type Quote } from '../data';
 import { useT, useTitle } from '../i18n';
-import { Btn, ErrorNote, Field, Loading, btnClass, inputClass } from '../kit';
+import { Btn, ErrorNote, Field, Loading, btnClass, input, inputClass } from '../kit';
 
 interface Options {
   shippingMethods: { code: string; name: string; kind: string; price: string; freeOver: string | null; countries: string; codAllowed: boolean; codFee: string }[];
@@ -257,7 +257,7 @@ export function Checkout() {
         </Step>
         <section className="border-t border-line pt-8">
           <Field label={t('Σχόλια παραγγελίας (προαιρετικά)')}>
-            <textarea className={clsx(inputClass, 'h-auto min-h-24 py-3')} value={f.notes} onChange={set('notes')} maxLength={2000} />
+            <textarea className={input('h-auto min-h-24 py-3')} value={f.notes} onChange={set('notes')} maxLength={2000} />
           </Field>
         </section>
       </div>
@@ -288,9 +288,9 @@ export function Checkout() {
           <div className="flex gap-2">
             <div className="relative flex-1">
               <Tag className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" aria-hidden />
-              <input className={clsx(inputClass, 'h-11 pl-10 text-sm')} placeholder={t('Κωδικός έκπτωσης')} value={f.code} onChange={set('code')} aria-label={t('Κωδικός έκπτωσης')} />
+              <input className={input('h-11 pl-10 text-sm')} placeholder={t('Κωδικός έκπτωσης')} value={f.code} onChange={set('code')} aria-label={t('Κωδικός έκπτωσης')} />
             </div>
-            <Btn look="outline" size="md" className="h-11" onClick={() => setF({ ...f, codeApplied: f.code.trim() })}>
+            <Btn look="outline" size="md" onClick={() => setF({ ...f, codeApplied: f.code.trim() })}>
               {t('Εφαρμογή')}
             </Btn>
           </div>

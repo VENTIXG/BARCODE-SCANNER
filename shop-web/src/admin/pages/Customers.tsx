@@ -43,7 +43,7 @@ export function Customers() {
                 <Td className="text-right whitespace-nowrap">
                   <a className="text-sm text-accent hover:underline" href={`/api/admin/customers/${c.id}/export`} download>Λήψη</a>
                   {can('customers.manage') && (
-                    <Button size="sm" variant="ghost" className="ml-2 text-bad" onClick={() => setRemoving(c)}>Διαγραφή</Button>
+                    <Button size="sm" variant="ghost-danger" className="ml-2" onClick={() => setRemoving(c)}>Διαγραφή</Button>
                   )}
                 </Td>
               </tr>

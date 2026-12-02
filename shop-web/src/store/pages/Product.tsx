@@ -305,7 +305,7 @@ export function ProductPage() {
 
             <div className="mt-8 flex flex-wrap items-center gap-3" ref={buy}>
               <Stepper value={quantity} max={max} onChange={setQuantity} label={t('Ποσότητα')} />
-              <Btn look="ink" size="lg" className={clsx('h-12 min-w-[200px] flex-1', added && '!bg-ok !text-white')} disabled={!needsSize && !target?.inStock} loading={add.isPending} onClick={doAdd} icon={added ? <Check className="size-4" /> : undefined}>
+              <Btn look="ink" size="lg" className={clsx('min-w-[200px] flex-1', added && '!bg-ok !text-white')} disabled={!needsSize && !target?.inStock} loading={add.isPending} onClick={doAdd} icon={added ? <Check className="size-4" /> : undefined}>
                 {added ? t('Προστέθηκε') : label}
               </Btn>
             </div>

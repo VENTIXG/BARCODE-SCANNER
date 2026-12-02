@@ -32,13 +32,33 @@ export function SessionGate({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={me.data!}>{children}</Ctx.Provider>;
 }
 
+/** The sign-in screens: the shop's name on one side, the form on the other. */
 function Frame({ title, children }: { title: string; children: ReactNode }) {
+  const look = useQuery({ queryKey: ['store-look'], queryFn: () => api.get<{ storeName: string }>('/api/v1/store/settings'), staleTime: 60_000, retry: false });
+  const name = look.data?.storeName ?? 'E-shop';
   return (
-    <main className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-sm rounded-xl border border-line bg-surface p-6 shadow-sm">
-        <h1 className="mb-5 text-lg font-semibold">{title}</h1>
-        {children}
-      </div>
+    <main className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
+      <section className="relative hidden overflow-hidden bg-[#141210] p-12 text-white lg:flex lg:flex-col lg:justify-between">
+        <div className="pointer-events-none absolute -top-40 -left-40 size-[620px] rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--brand)_55%,transparent),transparent)] opacity-70 blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute -right-32 -bottom-48 size-[520px] rounded-full bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--brand)_35%,transparent),transparent)] opacity-60 blur-3xl" aria-hidden />
+        <p className="relative text-[11px] font-semibold tracking-[0.28em] text-white/60 uppercase">{name}</p>
+        <div className="relative">
+          <p className="font-display text-[72px] leading-[0.95] font-light tracking-[-0.03em]">
+            Η διαχείριση
+            <br />
+            του <em className="font-normal italic">καταστήματος</em>
+          </p>
+          <p className="mt-6 max-w-sm text-[15px] leading-relaxed text-white/65">Παραγγελίες, προϊόντα από την αποθήκη, πελάτες και η εμφάνιση του site, σε ένα σημείο.</p>
+        </div>
+        <p className="relative text-xs text-white/40">Η σύνδεση είναι κρυπτογραφημένη · μόνο για το προσωπικό</p>
+      </section>
+      <section className="flex items-center justify-center p-6">
+        <div className="w-full max-w-sm animate-fade-up">
+          <p className="mb-8 text-[11px] font-semibold tracking-[0.24em] text-muted uppercase lg:hidden">{name}</p>
+          <h1 className="mb-7 font-display text-[34px] leading-[1.05] font-light tracking-[-0.025em]">{title}</h1>
+          {children}
+        </div>
+      </section>
     </main>
   );
 }

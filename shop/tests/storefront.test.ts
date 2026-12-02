@@ -184,6 +184,16 @@ describe('logo and home picture', () => {
     expect((await storeSettings()).images[kind]).toEqual(before);
   });
 
+  it('a logo\'s empty margin is cut, so the mark fills the header', async () => {
+    const padded = await sharp({ create: { width: 1200, height: 300, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } })
+      .composite([{ input: await sharp({ create: { width: 400, height: 100, channels: 4, background: { r: 20, g: 20, b: 20, alpha: 1 } } }).png().toBuffer(), left: 400, top: 100 }])
+      .png()
+      .toBuffer();
+    const r = await owner.raw('/api/admin/site-images/logo', padded);
+    expect(r.status, JSON.stringify(r.body)).toBe(201);
+    expect(r.body.data).toMatchObject({ width: 400, height: 100 });
+  });
+
   it('only the two known pictures exist', async () => {
     expect((await owner.raw('/api/admin/site-images/favicon', await photo(100, 100))).status).toBe(404);
     expect((await get('/site/favicon')).status).toBe(404);

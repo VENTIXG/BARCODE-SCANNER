@@ -97,7 +97,7 @@ export function OrderDetail() {
       <Link to="/orders" className="mb-4 inline-flex items-center gap-1 text-sm text-fg-2 hover:text-fg"><ArrowLeft className="size-4" /> Παραγγελίες</Link>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Παραγγελία {d.number}</h1>
+          <h1 className="font-display text-[34px] leading-[1.05] font-light tracking-[-0.025em] sm:text-[40px]">Παραγγελία {d.number}</h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-2">
             <Badge tone={ORDER_STATUS[d.status]?.tone}>{ORDER_STATUS[d.status]?.label}</Badge>
             <span>{PAYMENT[d.payment_method]} · {PAY_STATUS[d.payment_status]}</span>

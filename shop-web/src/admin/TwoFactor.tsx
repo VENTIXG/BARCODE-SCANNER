@@ -198,8 +198,8 @@ export function TwoFactorPanel() {
 export function TwoFactorRequired({ me }: { me: Me }) {
   return (
     <main className="flex min-h-screen items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-xl border border-line bg-surface p-6 shadow-sm">
-        <h1 className="mb-2 text-lg font-semibold">Διπλός έλεγχος σύνδεσης</h1>
+      <div className="w-full max-w-md animate-fade-up rounded-2xl border border-line bg-surface p-7 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.35)]">
+        <h1 className="mb-3 font-display text-[30px] leading-[1.05] font-light tracking-[-0.02em]">Διπλός έλεγχος σύνδεσης</h1>
         <p className="mb-5 text-sm text-fg-2">Για τους διαχειριστές του καταστήματος ({me.email}) είναι υποχρεωτικός. Ρυθμίζεται μία φορά, σε ένα λεπτό.</p>
         <TwoFactorSetup />
       </div>

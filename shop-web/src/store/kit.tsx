@@ -12,15 +12,17 @@ import { useT } from './i18n';
 
 // ---- Buttons ------------------------------------------------------------------------------------
 
-type Look = 'ink' | 'accent' | 'outline' | 'ghost' | 'light';
+type Look = 'ink' | 'accent' | 'outline' | 'ghost' | 'light' | 'glass';
 const looks: Record<Look, string> = {
   ink: 'bg-fg text-bg hover:bg-fg/88 shadow-[0_1px_0_0_rgb(255_255_255/0.08)_inset]',
   accent: 'bg-accent text-on-accent hover:bg-accent-hover',
   outline: 'border border-line-strong bg-transparent text-fg hover:border-fg',
   ghost: 'text-fg-2 hover:bg-surface-2 hover:text-fg',
   light: 'bg-white text-[#15130f] hover:bg-white/90',
+  /** On a picture: white words and a thin white line. */
+  glass: 'border border-white/40 bg-transparent text-white hover:border-white hover:bg-white/10',
 };
-const sizes = { sm: 'h-9 px-4 text-[13px]', md: 'h-11 px-5 text-sm', lg: 'h-13 px-7 text-[15px]', xl: 'h-14 px-8 text-base' };
+const sizes = { sm: 'h-9 px-4 text-[13px]', md: 'h-11 px-5 text-sm', lg: 'h-12 px-7 text-[15px]', xl: 'h-14 px-8 text-base' };
 
 export interface BtnProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   look?: Look;
@@ -59,13 +61,17 @@ export const btnClass = (look: Look = 'ink', size: keyof typeof sizes = 'md', ex
     extra,
   );
 
-export function IconBtn({ label, children, className, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string }) {
+export function IconBtn({ label, children, className, light, ...rest }: ButtonHTMLAttributes<HTMLButtonElement> & { label: string; light?: boolean }) {
   return (
     <button
       type="button"
       aria-label={label}
       title={label}
-      className={clsx('relative inline-flex size-10 items-center justify-center rounded-full text-fg transition-colors hover:bg-fg/6 focus-visible:outline-2 focus-visible:outline-accent', className)}
+      className={clsx(
+        'relative inline-flex size-10 items-center justify-center rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-accent',
+        light ? 'text-white hover:bg-white/12' : 'text-fg hover:bg-fg/6',
+        className,
+      )}
       {...rest}
     >
       {children}
@@ -367,8 +373,18 @@ export function Field({ label, hint, error, children, className }: { label: stri
   );
 }
 
-export const inputClass =
-  'h-12 w-full rounded-xl border border-line-strong bg-surface px-4 text-[15px] text-fg placeholder:text-muted transition-[border-color,box-shadow] focus:border-fg focus:outline-none focus:ring-4 focus:ring-fg/8 disabled:opacity-60';
+const inputLook = 'rounded-xl border border-line-strong bg-surface text-fg placeholder:text-muted transition-[border-color,box-shadow] focus:border-fg focus:outline-none focus:ring-4 focus:ring-fg/8 disabled:opacity-60';
+/** The size defaults, each left out when `extra` gives its own (h-11 with h-12 would clash). */
+const INPUT_DEFAULTS: [RegExp, string][] = [
+  [/(^|\s)h-/, 'h-12'],
+  [/(^|\s)w-/, 'w-full'],
+  [/(^|\s)(px|pl)-/, 'pl-4'],
+  [/(^|\s)(px|pr)-/, 'pr-4'],
+  [/(^|\s)text-(xs|sm|base|lg|\[)/, 'text-[15px]'],
+];
+/** The storefront's text field: inputClass alone, or input('h-11 pl-10') for another size. */
+export const input = (extra = '') => clsx(inputLook, INPUT_DEFAULTS.filter(([re]) => !re.test(extra)).map(([, cls]) => cls), extra);
+export const inputClass = input();
 
 export function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null;

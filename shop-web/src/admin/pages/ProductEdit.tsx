@@ -124,7 +124,7 @@ export function ProductEdit() {
       <Link to="/products" className="mb-4 inline-flex items-center gap-1 text-sm text-fg-2 hover:text-fg"><ArrowLeft className="size-4" /> Προϊόντα</Link>
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{d.displayTitle}</h1>
+          <h1 className="font-display text-[30px] leading-[1.08] font-light tracking-[-0.02em] sm:text-[36px]">{d.displayTitle}</h1>
           <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-fg-2">
             <Badge tone={STATUS[d.status].tone}>{STATUS[d.status].label}</Badge>
             <span>{d.sku}</span>

@@ -2,7 +2,7 @@
  * The shop's own pictures: the logo and the large picture of the home page (the "hero"),
  * uploaded in the admin (Appearance). Unlike product photos they are made into WebP copies right
  * away, while the person waits (one picture, a second or two): turned the right way up, the
- * logo fitted in 800×200, the hero in widths 640-2400. Only the copies are kept.
+ * logo cut to its mark and fitted in 800×200, the hero in widths 640-2400. Only the copies are kept.
  *
  * /site/logo and /site/hero serve them to everyone, with a version in the address (?v=) so a
  * new upload is seen at once while an unchanged picture is cached for a year.
@@ -34,8 +34,10 @@ export async function makeSiteCopies(kind: SiteImage, data: Buffer) {
   const copies: { width: number; height: number; data: Buffer }[] = [];
   try {
     if (kind === 'logo') {
-      // Transparency is kept (WebP has it); never enlarged.
-      const out = await open().resize({ width: 800, height: 200, fit: 'inside', withoutEnlargement: true }).webp({ quality: 90, effort: 4 }).toBuffer({ resolveWithObject: true });
+      // The empty (transparent or plain) margin around the mark is cut, so the logo fills the
+      // header's height; transparency is kept (WebP has it); never enlarged.
+      const trimmed = await open().trim({ threshold: 12 }).png().toBuffer();
+      const out = await sharp(trimmed).resize({ width: 800, height: 200, fit: 'inside', withoutEnlargement: true }).webp({ quality: 90, effort: 4 }).toBuffer({ resolveWithObject: true });
       copies.push({ width: out.info.width, height: out.info.height, data: out.data });
     } else {
       if (width < 640) throw badRequest('The home picture must be at least 640 pixels wide (1600 or more looks best)', 'IMAGE_TOO_SMALL');

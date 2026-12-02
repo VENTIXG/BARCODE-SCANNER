@@ -67,14 +67,14 @@ function useScrolled(px = 12) {
 }
 
 /** `display` decides how it shows (e.g. 'hidden sm:inline-flex'): two display classes would clash. */
-export function LangSwitch({ className, display = 'inline-flex' }: { className?: string; display?: string }) {
+export function LangSwitch({ className, display = 'inline-flex', light }: { className?: string; display?: string; light?: boolean }) {
   const { lang, setLang, t } = useT();
   const other: Lang = lang === 'el' ? 'en' : 'el';
   return (
     <button
       type="button"
       onClick={() => setLang(other)}
-      className={clsx('h-10 items-center rounded-full px-3 text-[12px] font-semibold tracking-[0.12em] transition-colors hover:bg-fg/6', display, className)}
+      className={clsx('h-10 items-center rounded-full px-3 text-[12px] font-semibold tracking-[0.12em] transition-colors', light ? 'text-white hover:bg-white/12' : 'hover:bg-fg/6', display, className)}
       aria-label={t('Γλώσσα: {lang}', { lang: other === 'en' ? 'English' : 'Ελληνικά' })}
       lang={other}
     >
@@ -109,7 +109,7 @@ function CartButton({ light }: { light?: boolean }) {
   const cart = useCart();
   const count = cart.data?.lines.reduce((a, l) => a + l.quantity, 0) ?? 0;
   return (
-    <IconBtn label={t('Καλάθι, {n} τεμάχια', { n: count })} onClick={() => ui.open('cart')} className={clsx(light && 'text-white hover:bg-white/12')}>
+    <IconBtn label={t('Καλάθι, {n} τεμάχια', { n: count })} onClick={() => ui.open('cart')} light={light}>
       <ShoppingBag className="size-[21px]" strokeWidth={1.6} />
       {count > 0 && (
         <span key={count} className="absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] animate-pop items-center justify-center rounded-full bg-accent px-1 text-[10.5px] font-semibold text-on-accent tabular">
@@ -124,7 +124,7 @@ function CartButton({ light }: { light?: boolean }) {
 function MegaItem({ c, children: kids, light }: { c: Category; children: Category[]; light?: boolean }) {
   const { t } = useT();
   const link = ({ isActive }: { isActive: boolean }) =>
-    clsx('relative inline-flex h-16 items-center gap-1 text-[13.5px] font-medium transition-colors', isActive ? 'text-fg' : light ? 'text-white/85 hover:text-white' : 'text-fg-2 hover:text-fg', light && isActive && 'text-white');
+    clsx('relative inline-flex h-16 items-center gap-1 text-[13.5px] font-medium transition-colors', light ? (isActive ? 'text-white' : 'text-white/85 hover:text-white') : isActive ? 'text-fg' : 'text-fg-2 hover:text-fg');
   if (!kids.length)
     return (
       <NavLink to={`/c/${c.slug}`} className={link}>
@@ -200,7 +200,7 @@ export function Header({ overlay, minimal }: { overlay?: boolean; minimal?: bool
       <div className="relative mx-auto grid h-16 max-w-[1440px] grid-cols-[1fr_auto_1fr] items-center gap-4 px-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-1">
           {!minimal && (
-            <IconBtn label={t('Μενού')} onClick={() => ui.open('menu')} className={clsx('-ml-2 lg:hidden', light && 'text-white hover:bg-white/12')}>
+            <IconBtn label={t('Μενού')} onClick={() => ui.open('menu')} className="-ml-2 lg:hidden" light={light}>
               <Menu className="size-[22px]" strokeWidth={1.6} />
             </IconBtn>
           )}
@@ -227,8 +227,8 @@ export function Header({ overlay, minimal }: { overlay?: boolean; minimal?: bool
             </Link>
           ) : (
             <>
-              <LangSwitch display="hidden sm:inline-flex" className={clsx(light && 'text-white hover:bg-white/12')} />
-              <IconBtn label={t('Αναζήτηση')} onClick={() => ui.open('search')} className={clsx(light && 'text-white hover:bg-white/12')}>
+              <LangSwitch display="hidden sm:inline-flex" light={light} />
+              <IconBtn label={t('Αναζήτηση')} onClick={() => ui.open('search')} light={light}>
                 <Search className="size-[20px]" strokeWidth={1.6} />
               </IconBtn>
               <Link

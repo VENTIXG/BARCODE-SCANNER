@@ -10,6 +10,9 @@ import { useT, useTitle } from '../i18n';
 import { Display, Eyebrow, Img, Marquee, Reveal, btnClass } from '../kit';
 import { GridSkeleton, ProductCard } from './ProductCard';
 
+/** Smaller on phones, so both buttons fit on one line. */
+const HERO_BTN = 'max-sm:h-12 max-sm:px-5 max-sm:text-[14.5px]';
+
 /** The big opening: the shop's picture full width, or (without one) its newest products, floating. */
 function Hero({ newest }: { newest: Item[] }) {
   const { t } = useT();
@@ -37,10 +40,10 @@ function Hero({ newest }: { newest: Item[] }) {
             <Display text={headline} className="text-[clamp(46px,8.4vw,128px)] leading-[0.92]" />
             <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-white/85">{sub}</p>
             <div className="mt-9 flex flex-wrap gap-3">
-              <Link to="/shop?sort=newest" className={btnClass('light', 'xl')}>
+              <Link to="/shop?sort=newest" className={btnClass('light', 'xl', HERO_BTN)}>
                 {cta} <ArrowRight className="size-4" aria-hidden />
               </Link>
-              <Link to="/shop?sale=1" className={btnClass('outline', 'xl', 'border-white/40 text-white hover:border-white')}>
+              <Link to="/shop?sale=1" className={btnClass('glass', 'xl', HERO_BTN)}>
                 {t('Προσφορές')}
               </Link>
             </div>
@@ -60,10 +63,10 @@ function Hero({ newest }: { newest: Item[] }) {
           <Display text={headline} className="mt-5 text-[clamp(46px,7.6vw,118px)] leading-[0.92]" />
           <p className="mt-7 max-w-lg text-[17px] leading-relaxed text-fg-2">{sub}</p>
           <div className="mt-9 flex flex-wrap gap-3">
-            <Link to="/shop?sort=newest" className={btnClass('ink', 'xl')}>
+            <Link to="/shop?sort=newest" className={btnClass('ink', 'xl', HERO_BTN)}>
               {cta} <ArrowRight className="size-4" aria-hidden />
             </Link>
-            <Link to="/shop?sale=1" className={btnClass('outline', 'xl')}>
+            <Link to="/shop?sale=1" className={btnClass('outline', 'xl', HERO_BTN)}>
               {t('Προσφορές')}
             </Link>
           </div>

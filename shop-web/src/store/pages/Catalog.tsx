@@ -7,7 +7,7 @@ import { api, qs } from '../../lib/api';
 import { money, parseAmount } from '../../lib/format';
 import { useBrands, useCategories, type Item, type Page } from '../data';
 import { useT, useTitle } from '../i18n';
-import { Btn, Drawer, Eyebrow, inputClass } from '../kit';
+import { Btn, Drawer, Eyebrow, input } from '../kit';
 import { GridSkeleton, ProductCard } from './ProductCard';
 
 function Toggle({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: ReactNode }) {
@@ -119,9 +119,9 @@ export function Catalog() {
       <form onSubmit={applyPrice}>
         <p className="mb-3 text-[11px] font-semibold tracking-[0.22em] text-muted uppercase">{t('Τιμή (€)')}</p>
         <div className="flex items-center gap-2">
-          <input value={min} onChange={(e) => setMin(e.target.value)} placeholder={t('από')} inputMode="decimal" aria-label={t('Ελάχιστη τιμή')} className={clsx(inputClass, 'h-11')} />
+          <input value={min} onChange={(e) => setMin(e.target.value)} placeholder={t('από')} inputMode="decimal" aria-label={t('Ελάχιστη τιμή')} className={input('h-11')} />
           <span className="text-muted">–</span>
-          <input value={max} onChange={(e) => setMax(e.target.value)} placeholder={t('έως')} inputMode="decimal" aria-label={t('Μέγιστη τιμή')} className={clsx(inputClass, 'h-11')} />
+          <input value={max} onChange={(e) => setMax(e.target.value)} placeholder={t('έως')} inputMode="decimal" aria-label={t('Μέγιστη τιμή')} className={input('h-11')} />
         </div>
         <Btn type="submit" look="outline" size="sm" className="mt-3">
           {t('Εφαρμογή')}
