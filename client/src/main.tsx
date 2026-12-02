@@ -7,6 +7,7 @@ import { AuthProvider } from './lib/auth';
 import { I18nProvider } from './lib/i18n';
 import { ScanProvider } from './components/ScanContext';
 import { App } from './App';
+import '@fontsource-variable/inter/wght.css';
 import './index.css';
 
 const queryClient = new QueryClient({

@@ -111,7 +111,8 @@ describe('two-step sign-in in the browser', () => {
     await admin.waitForURL(`${BASE}/`);
     await admin.goto(`${BASE}/settings`);
     await admin.getByLabel('Υποχρεωτικός για').selectOption('managers');
-    const security = admin.locator('div.rounded-xl').filter({ has: admin.getByRole('heading', { name: 'Ασφάλεια', exact: true }) }).last();
+    // The card itself (data-slot, not a styling class: those change with the design).
+    const security = admin.locator('[data-slot=card]').filter({ has: admin.getByRole('heading', { name: 'Ασφάλεια', exact: true }) }).last();
     await security.getByRole('button', { name: 'Αποθήκευση' }).click();
     await admin.getByText('Οι ρυθμίσεις αποθηκεύτηκαν').first().waitFor();
 

@@ -23,7 +23,7 @@ const apiLogin = (u, p) => apiLoginAt(BASE, u, p);
 const uiLogin = (page, u, p) => uiLoginAt(page, BASE, u, p);
 
 /** The big stock number on the product page. */
-const stockOn = (page) => page.locator('span.text-4xl').first().textContent().then((t) => t.trim());
+const stockOn = (page) => page.getByTestId('stock-quantity').first().textContent().then((t) => t.trim());
 
 async function scan(page, code) {
   const input = page.locator('input[placeholder^="Σκανάρετε barcode"]');

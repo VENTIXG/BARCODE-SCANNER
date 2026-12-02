@@ -26,12 +26,14 @@ interface DashboardData {
 function Kpi({ label, value, sub, icon, tone = 'neutral', to }: { label: string; value: string; sub?: string; icon: React.ReactNode; tone?: 'neutral' | 'warn' | 'bad' | 'ok' | 'brand'; to?: string }) {
   const toneCls = { neutral: 'bg-surface-3 text-fg-2', warn: 'bg-warn-soft text-warn', bad: 'bg-bad-soft text-bad', ok: 'bg-ok-soft text-ok', brand: 'bg-brand-soft text-brand-fg' }[tone];
   const body = (
-    <Card className={clsx('flex h-full items-start gap-3 p-4', to && 'transition-colors hover:border-line-strong')}>
-      <div className={clsx('flex size-9 shrink-0 items-center justify-center rounded-lg', toneCls)}>{icon}</div>
+    <Card className={clsx('flex h-full flex-col gap-3 p-4 sm:p-5', to && 'transition-all duration-200 hover:-translate-y-0.5 hover:border-line-strong hover:shadow-[0_14px_30px_-18px_rgb(16_24_40/0.3)]')}>
+      <div className="flex items-start justify-between gap-2">
+        <div className="text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">{label}</div>
+        <div className={clsx('flex size-9 shrink-0 items-center justify-center rounded-xl', toneCls)}>{icon}</div>
+      </div>
       <div className="min-w-0">
-        <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">{label}</div>
-        <div className="mt-0.5 truncate text-2xl font-semibold tracking-tight text-fg">{value}</div>
-        {sub && <div className="mt-0.5 truncate text-xs text-muted">{sub}</div>}
+        <div className="truncate text-[26px] leading-none font-semibold tracking-[-0.03em] text-fg tabular">{value}</div>
+        {sub && <div className="mt-1.5 truncate text-xs text-muted">{sub}</div>}
       </div>
     </Card>
   );

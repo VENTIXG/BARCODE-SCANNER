@@ -21,12 +21,13 @@ import type { StockStatus, TxType } from '../lib/types';
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'success';
 type Size = 'sm' | 'md' | 'lg';
 
+const FILLED = 'shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_1px_2px_rgb(16_24_40/0.12)]';
 const variants: Record<Variant, string> = {
-  primary: 'bg-brand text-white hover:bg-brand-hover shadow-sm',
-  secondary: 'bg-surface text-fg border border-line-strong hover:bg-surface-3 shadow-sm',
+  primary: `bg-brand text-white hover:bg-brand-hover ${FILLED}`,
+  secondary: 'bg-surface text-fg border border-line-strong hover:bg-surface-2 hover:border-fg/25 shadow-[0_1px_2px_rgb(16_24_40/0.05)]',
   ghost: 'text-fg-2 hover:bg-surface-3 hover:text-fg',
-  danger: 'bg-red-600 text-white hover:bg-red-700 shadow-sm',
-  success: 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm',
+  danger: `bg-bad text-white hover:brightness-110 dark:text-[#1a0807] ${FILLED}`,
+  success: `bg-ok text-white hover:brightness-110 dark:text-[#04130c] ${FILLED}`,
 };
 const sizes: Record<Size, string> = {
   sm: 'h-8 px-2.5 text-xs gap-1.5',
@@ -51,7 +52,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       type={type}
       disabled={disabled || loading}
       className={clsx(
-        'inline-flex shrink-0 items-center justify-center rounded-lg font-medium whitespace-nowrap transition-colors',
+        'inline-flex shrink-0 items-center justify-center rounded-lg font-medium whitespace-nowrap transition-[background-color,border-color,color,transform,filter] duration-150 active:scale-[0.98]',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50',
         variants[variant],
         sizes[size],
@@ -92,7 +93,7 @@ export function IconButton({
 /** Controls are full width unless the caller sets a width class. */
 const width = (className?: string) => (className && /(^|\s)(w-|flex-1)/.test(className) ? '' : 'w-full');
 const control =
-  'rounded-lg border border-line-strong bg-surface px-3 text-sm text-fg placeholder:text-muted shadow-xs transition-colors focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20 disabled:bg-surface-3 disabled:text-muted';
+  'rounded-lg border border-line-strong bg-surface px-3 text-sm text-fg placeholder:text-muted shadow-[0_1px_2px_rgb(16_24_40/0.04)] transition-[border-color,box-shadow] focus:border-brand focus:outline-none focus:ring-4 focus:ring-brand/15 disabled:bg-surface-3 disabled:text-muted';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }>(
   function Input({ className, invalid, ...rest }, ref) {
@@ -216,7 +217,7 @@ export function Segmented<T extends string>({
 
 export function Card({ className, children, ...rest }: { className?: string; children: ReactNode } & React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={clsx('rounded-xl border border-line bg-surface shadow-xs', className)} {...rest}>
+    <div data-slot="card" className={clsx('rounded-2xl border border-line bg-surface shadow-card', className)} {...rest}>
       {children}
     </div>
   );
@@ -224,9 +225,9 @@ export function Card({ className, children, ...rest }: { className?: string; chi
 
 export function CardHeader({ title, subtitle, actions, className }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; className?: string }) {
   return (
-    <div className={clsx('flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3', className)}>
+    <div className={clsx('flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3.5 sm:px-5', className)}>
       <div className="min-w-0">
-        <h3 className="text-sm font-semibold text-fg">{title}</h3>
+        <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-fg">{title}</h3>
         {subtitle && <p className="text-xs text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
@@ -236,11 +237,11 @@ export function CardHeader({ title, subtitle, actions, className }: { title: Rea
 
 export function PageHeader({ title, subtitle, actions, back }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; back?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
         {back}
-        <h1 className="text-xl font-semibold tracking-tight text-fg sm:text-2xl">{title}</h1>
-        {subtitle && <p className="mt-0.5 text-sm text-muted">{subtitle}</p>}
+        <h1 className="text-[22px] font-semibold tracking-[-0.025em] text-fg sm:text-[28px] sm:leading-tight">{title}</h1>
+        {subtitle && <p className="mt-1 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -262,7 +263,7 @@ export function LoadingBlock() {
 export function EmptyState({ icon, title, description, action }: { icon?: ReactNode; title: ReactNode; description?: ReactNode; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-      <div className="mb-3 flex size-11 items-center justify-center rounded-full bg-surface-3 text-muted">
+      <div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-surface-3 text-muted ring-1 ring-line">
         {icon ?? <PackageX className="size-5" />}
       </div>
       <p className="text-sm font-medium text-fg">{title}</p>
@@ -275,7 +276,7 @@ export function EmptyState({ icon, title, description, action }: { icon?: ReactN
 export function ErrorBox({ error }: { error: unknown }) {
   if (!error) return null;
   return (
-    <div className="flex items-start gap-2 rounded-lg border border-bad/30 bg-bad-soft px-3 py-2.5 text-sm text-bad">
+    <div className="flex items-start gap-2 rounded-xl border border-bad/25 bg-bad-soft px-3.5 py-2.5 text-sm text-bad">
       <AlertTriangle className="mt-0.5 size-4 shrink-0" />
       <span>{error instanceof Error ? error.message : String(error)}</span>
     </div>
@@ -295,7 +296,7 @@ const tones: Record<Tone, string> = {
 
 export function Badge({ tone = 'neutral', children, className, icon }: { tone?: Tone; children: ReactNode; className?: string; icon?: ReactNode }) {
   return (
-    <span className={clsx('inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold whitespace-nowrap uppercase tracking-wide', tones[tone], className)}>
+    <span className={clsx('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold whitespace-nowrap uppercase tracking-[0.04em]', tones[tone], className)}>
       {icon}
       {children}
     </span>
@@ -382,7 +383,7 @@ export function Th({
   return (
     <th
       className={clsx(
-        'sticky top-0 z-[1] border-b border-line bg-surface-2 px-3 py-2.5 text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted uppercase',
+        'sticky top-0 z-[1] border-b border-line bg-surface-2/95 px-3 py-2.5 text-[11px] font-semibold tracking-[0.06em] whitespace-nowrap text-muted uppercase backdrop-blur',
         align === 'right' ? 'text-right' : align === 'center' ? 'text-center' : 'text-left',
         className,
       )}
@@ -483,8 +484,8 @@ export function Modal({
   if (!open) return null;
   const widths = { sm: 'max-w-sm', md: 'max-w-lg', lg: 'max-w-2xl', xl: 'max-w-4xl' };
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-0 sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={panel} role="dialog" aria-modal="true" className={clsx('flex max-h-[92vh] w-full flex-col rounded-t-2xl border border-line bg-surface shadow-2xl sm:rounded-2xl', widths[size])}>
+    <div className="fixed inset-0 z-50 flex animate-fade-in items-end justify-center bg-[#0a0c10]/45 p-0 backdrop-blur-[2px] sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={panel} role="dialog" aria-modal="true" className={clsx('flex max-h-[92vh] w-full animate-fade-up flex-col rounded-t-2xl border border-line bg-surface shadow-[0_30px_80px_-20px_rgb(0_0_0/0.45)] sm:rounded-2xl', widths[size])}>
         <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
           <h2 className="text-base font-semibold text-fg">{title}</h2>
           <IconButton label={t('Close')} onClick={onClose}>
@@ -573,8 +574,8 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
           type="button"
           onClick={() => onChange(tab.value)}
           className={clsx(
-            '-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-            value === tab.value ? 'border-brand text-fg' : 'border-transparent text-muted hover:text-fg',
+            '-mb-px flex items-center gap-2 border-b-2 px-3 py-2.5 text-sm font-medium whitespace-nowrap transition-colors',
+            value === tab.value ? 'border-brand text-fg' : 'border-transparent text-muted hover:border-line-strong hover:text-fg',
           )}
         >
           {tab.label}

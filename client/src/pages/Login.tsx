@@ -59,13 +59,38 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-full items-center justify-center bg-bg px-4 py-10">
-      <div className="w-full max-w-sm">
+    <div className="grid min-h-full lg:grid-cols-[1.05fr_1fr]">
+      {/* The product, on large screens: what this is, in a few words. */}
+      <aside className="relative hidden overflow-hidden bg-[#0b0f1a] p-12 text-white lg:flex lg:flex-col lg:justify-between">
+        <div className="pointer-events-none absolute -top-48 -left-40 size-[640px] rounded-full bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--brand)_70%,transparent),transparent)] opacity-60 blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute -right-40 -bottom-56 size-[560px] rounded-full bg-[radial-gradient(closest-side,rgb(124_58_237/0.55),transparent)] opacity-50 blur-3xl" aria-hidden />
+        <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(rgb(255_255_255/0.04)_1px,transparent_1px),linear-gradient(90deg,rgb(255_255_255/0.04)_1px,transparent_1px)] bg-[size:48px_48px] [mask-image:radial-gradient(ellipse_at_center,black,transparent_75%)]" aria-hidden />
+        <div className="relative flex items-center gap-3">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-white/10 ring-1 ring-white/20 backdrop-blur">
+            <Warehouse className="size-5" />
+          </span>
+          <span className="text-sm font-semibold tracking-[-0.01em]">Warehouse IMS</span>
+        </div>
+        <div className="relative">
+          <p className="max-w-md text-[44px] leading-[1.05] font-semibold tracking-[-0.035em]">{t('Stock, barcodes and documents for every PC in the warehouse.')}</p>
+          <ul className="mt-8 space-y-3 text-[15px] text-white/70">
+            {[t('Scan, receive and dispatch in seconds'), t('Changes appear on every PC at once'), t('Connected to the e-shop'), t('Your data stays on your own server')].map((line) => (
+              <li key={line} className="flex items-center gap-3">
+                <span className="flex size-5 items-center justify-center rounded-full bg-white/10 text-[11px] ring-1 ring-white/20">✓</span>
+                {line}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="relative text-xs text-white/40">© {new Date().getFullYear()} Warehouse IMS</p>
+      </aside>
+      <div className="flex items-center justify-center bg-bg px-4 py-10">
+      <div className="w-full max-w-sm animate-fade-up">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex size-12 items-center justify-center rounded-xl bg-brand text-white shadow-lg shadow-brand/20">
+          <div className="mb-4 flex size-12 items-center justify-center rounded-2xl bg-[linear-gradient(140deg,var(--brand),color-mix(in_srgb,var(--brand)_55%,#7c3aed))] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_10px_24px_-10px_color-mix(in_srgb,var(--brand)_70%,transparent)] lg:hidden">
             {ticket ? <Smartphone className="size-6" /> : <Warehouse className="size-6" />}
           </div>
-          <h1 className="text-xl font-semibold text-fg">{ticket ? t('Two-step sign-in') : 'Warehouse IMS'}</h1>
+          <h1 className="text-[26px] font-semibold tracking-[-0.03em] text-fg">{ticket ? t('Two-step sign-in') : 'Warehouse IMS'}</h1>
           <p className="mt-1 text-sm text-muted">
             {!ticket
               ? t('Sign in to continue')
@@ -77,7 +102,7 @@ export function LoginPage() {
         {ticket ? (
           <form
             onSubmit={(e) => (e.preventDefault(), submitCode())}
-            className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm"
+            className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-card"
           >
             {recovery ? (
               <Field label={t('Recovery code')}>
@@ -134,7 +159,7 @@ export function LoginPage() {
             </div>
           </form>
         ) : (
-          <form onSubmit={submitPassword} className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-sm">
+          <form onSubmit={submitPassword} className="space-y-4 rounded-2xl border border-line bg-surface p-6 shadow-card">
             <Field label={t('Username')}>
               <Input autoFocus autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required />
             </Field>
@@ -152,6 +177,7 @@ export function LoginPage() {
             {lang === 'el' ? 'English' : 'Ελληνικά'}
           </button>
         </div>
+      </div>
       </div>
     </div>
   );

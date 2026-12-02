@@ -191,7 +191,7 @@ export default function ProductDetail() {
         <Card className="p-5">
           <div className="text-[11px] font-semibold tracking-wide text-muted uppercase">{t('Current stock')}</div>
           <div className="mt-1 flex items-baseline gap-2">
-            <span className={`tabular text-4xl font-semibold tracking-tight ${p.stockStatus === 'OUT_OF_STOCK' ? 'text-bad' : p.stockStatus === 'LOW_STOCK' ? 'text-warn' : 'text-fg'}`}>
+            <span data-testid="stock-quantity" className={`tabular text-4xl font-semibold tracking-tight ${p.stockStatus === 'OUT_OF_STOCK' ? 'text-bad' : p.stockStatus === 'LOW_STOCK' ? 'text-warn' : 'text-fg'}`}>
               {fmtQty(p.quantity)}
             </span>
             <span className="text-sm text-muted">{p.unit}</span>

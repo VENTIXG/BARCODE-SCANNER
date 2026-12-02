@@ -6,63 +6,68 @@
    colours so light and dark mode stay consistent. */
 :root {
   color-scheme: light;
-  --bg: #f5f6f8;
+  --bg: #f3f4f7;
   --surface: #ffffff;
   --surface-2: #f8f9fb;
   --surface-3: #eef0f4;
-  --line: #e3e6eb;
-  --line-strong: #cfd4dc;
-  --fg: #111827;
-  --fg-2: #4b5563;
-  --muted: #6b7280;
-  --brand: #1d4ed8;
-  --brand-hover: #1e40af;
-  --brand-soft: #e8eefc;
-  --brand-fg: #1d4ed8;
-  --ok: #047857;
-  --ok-soft: #e7f6ef;
-  --warn: #b45309;
-  --warn-soft: #fdf3e2;
-  --bad: #b91c1c;
-  --bad-soft: #fdecec;
+  --line: #e4e7ec;
+  --line-strong: #d0d5dd;
+  --fg: #0c111d;
+  --fg-2: #475467;
+  --muted: #667085;
+  --brand: #2453e6;
+  --brand-hover: #1b43c4;
+  --brand-soft: #eaf0ff;
+  --brand-fg: #2453e6;
+  --ok: #067647;
+  --ok-soft: #e6f6ee;
+  --warn: #b54708;
+  --warn-soft: #fef4e6;
+  --bad: #c01d1d;
+  --bad-soft: #fdeceb;
   /* chart tokens (validated palette, see dataviz reference) */
   --chart-1: #2a78d6;
   --chart-2: #eb6834;
   --chart-3: #1baf7a;
   --chart-grid: #e1e0d9;
   --chart-axis: #898781;
+  --card-shadow: 0 1px 2px rgb(16 24 40 / 0.04), 0 8px 24px -16px rgb(16 24 40 / 0.1);
 }
 
 .dark {
   color-scheme: dark;
-  --bg: #0d0f13;
-  --surface: #16181d;
-  --surface-2: #1b1e24;
-  --surface-3: #23272f;
-  --line: #2a2e36;
-  --line-strong: #3a3f49;
-  --fg: #eef0f3;
-  --fg-2: #c3c7cf;
-  --muted: #8b919c;
-  --brand: #3b82f6;
-  --brand-hover: #60a5fa;
-  --brand-soft: #172a4d;
-  --brand-fg: #8fb6ff;
-  --ok: #34d399;
-  --ok-soft: #0f2e24;
-  --warn: #fbbf24;
-  --warn-soft: #33260c;
-  --bad: #f87171;
-  --bad-soft: #3a1717;
+  --bg: #0a0c10;
+  --surface: #12151b;
+  --surface-2: #161a21;
+  --surface-3: #1e232c;
+  --line: #262b35;
+  --line-strong: #363c48;
+  --fg: #eef1f6;
+  --fg-2: #c0c6d1;
+  --muted: #8a92a0;
+  --brand: #4d7cff;
+  --brand-hover: #739aff;
+  --brand-soft: #16234a;
+  --brand-fg: #93b1ff;
+  --ok: #3ccf91;
+  --ok-soft: #0e2b1f;
+  --warn: #f5b440;
+  --warn-soft: #32250d;
+  --bad: #f77b72;
+  --bad-soft: #391716;
   --chart-1: #3987e5;
   --chart-2: #d95926;
   --chart-3: #199e70;
   --chart-grid: #2c2c2a;
   --chart-axis: #898781;
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px -16px rgb(0 0 0 / 0.5);
 }
 
 @theme inline {
-  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-sans: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --shadow-card: var(--card-shadow);
+  --animate-fade-up: fade-up 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+  --animate-fade-in: fade-in 0.25s ease-out both;
   --color-bg: var(--bg);
   --color-surface: var(--surface);
   --color-surface-2: var(--surface-2);
@@ -101,7 +106,24 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--font-sans);
+  font-feature-settings: 'cv11', 'ss01';
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+::selection {
+  background: color-mix(in srgb, var(--brand) 25%, transparent);
+}
+
+@keyframes fade-up {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
 .tabular {

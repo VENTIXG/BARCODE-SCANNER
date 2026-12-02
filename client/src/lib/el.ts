@@ -41,6 +41,11 @@ export const el: Record<string, string> = {
 
   // Login
   'Sign in to continue': 'Συνδεθείτε για να συνεχίσετε',
+  'Stock, barcodes and documents for every PC in the warehouse.': 'Απόθεμα, barcode και παραστατικά, για κάθε υπολογιστή της αποθήκης.',
+  'Scan, receive and dispatch in seconds': 'Σάρωση, παραλαβή και αποστολή σε δευτερόλεπτα',
+  'Changes appear on every PC at once': 'Οι αλλαγές φαίνονται αμέσως σε κάθε υπολογιστή',
+  'Connected to the e-shop': 'Σύνδεση με το e-shop',
+  'Your data stays on your own server': 'Τα δεδομένα μένουν στον δικό σας server',
   Username: 'Όνομα χρήστη',
   Password: 'Κωδικός',
   'Sign in': 'Σύνδεση',

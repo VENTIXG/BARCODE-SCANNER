@@ -93,19 +93,19 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
   });
   return (
     <>
-      <div className={clsx('fixed inset-0 z-30 bg-black/40 lg:hidden', open ? 'block' : 'hidden')} onClick={onClose} />
+      <div className={clsx('fixed inset-0 z-30 animate-fade-in bg-[#0a0c10]/45 backdrop-blur-[2px] lg:hidden', open ? 'block' : 'hidden')} onClick={onClose} />
       <aside
         className={clsx(
-          'no-print fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-transform lg:translate-x-0',
+          'no-print fixed inset-y-0 left-0 z-40 flex w-64 flex-col border-r border-line bg-surface transition-transform duration-300 lg:translate-x-0',
           open ? 'translate-x-0' : '-translate-x-full',
         )}
       >
-        <div className="flex h-14 items-center gap-2.5 border-b border-line px-4">
-          <div className="flex size-8 items-center justify-center rounded-lg bg-brand text-white">
-            <Warehouse className="size-4.5" />
+        <div className="flex h-16 items-center gap-3 border-b border-line px-4">
+          <div className="flex size-9 items-center justify-center rounded-xl bg-[linear-gradient(140deg,var(--brand),color-mix(in_srgb,var(--brand)_55%,#7c3aed))] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.25),0_4px_12px_-4px_color-mix(in_srgb,var(--brand)_60%,transparent)]">
+            <Warehouse className="size-[18px]" />
           </div>
           <div className="min-w-0 flex-1">
-            <div className="truncate text-sm font-semibold text-fg">Warehouse IMS</div>
+            <div className="truncate text-sm font-semibold tracking-[-0.01em] text-fg">Warehouse IMS</div>
             <div className="truncate text-[11px] text-muted">{settings.companyName}</div>
           </div>
           <button className="rounded-md p-1 text-muted hover:bg-surface-3 lg:hidden" onClick={onClose} aria-label={t('Close')}>
@@ -118,7 +118,7 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
             if (!items.length) return null;
             return (
               <div key={gi} className="mb-3">
-                {group.section && <div className="px-2.5 pt-2 pb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">{t(group.section)}</div>}
+                {group.section && <div className="px-2.5 pt-3 pb-1.5 text-[10.5px] font-semibold tracking-[0.14em] text-muted uppercase">{t(group.section)}</div>}
                 {items.map((item) => (
                   <NavLink
                     key={item.to}
@@ -127,12 +127,14 @@ function Sidebar({ open, onClose }: { open: boolean; onClose: () => void }) {
                     onClick={onClose}
                     className={({ isActive }) =>
                       clsx(
-                        'mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm font-medium transition-colors',
-                        isActive ? 'bg-brand-soft text-brand-fg' : 'text-fg-2 hover:bg-surface-3 hover:text-fg',
+                        'relative mb-0.5 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13.5px] font-medium transition-colors',
+                        isActive
+                          ? 'bg-brand-soft text-brand-fg before:absolute before:top-1.5 before:bottom-1.5 before:-left-2.5 before:w-[3px] before:rounded-r-full before:bg-brand'
+                          : 'text-fg-2 hover:bg-surface-3 hover:text-fg',
                       )
                     }
                   >
-                    <item.icon className="size-4 shrink-0" />
+                    <item.icon className="size-4 shrink-0" strokeWidth={1.9} />
                     <span className="flex-1 truncate">{t(item.label)}</span>
                     {item.to === '/low-stock' && (low.data?.total ?? 0) > 0 && (
                       <span className="tabular rounded-full bg-warn-soft px-1.5 text-[11px] font-semibold text-warn">{low.data!.total}</span>
@@ -224,14 +226,14 @@ function GlobalSearch() {
         onBlur={() => setTimeout(() => setOpen(false), 150)}
         onKeyDown={onKeyDown}
         placeholder={t('Search barcode, SKU, product, supplier, category…')}
-        className="h-9 w-full rounded-lg border border-line bg-surface-2 pr-10 pl-9 text-sm text-fg placeholder:text-muted focus:border-brand focus:bg-surface focus:ring-2 focus:ring-brand/20 focus:outline-none"
+        className="h-10 w-full rounded-xl border border-line bg-surface-2 pr-10 pl-9 text-sm text-fg placeholder:text-muted transition-[border-color,box-shadow,background-color] focus:border-brand focus:bg-surface focus:ring-4 focus:ring-brand/15 focus:outline-none"
         aria-label={t('Global search')}
       />
       <span className="pointer-events-none absolute top-1/2 right-2.5 hidden -translate-y-1/2 sm:block">
         <Kbd>/</Kbd>
       </span>
       {open && debounced && (
-        <div className="absolute top-11 right-0 left-0 z-50 overflow-hidden rounded-xl border border-line bg-surface shadow-xl">
+        <div className="absolute top-12 right-0 left-0 z-50 animate-fade-up overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]">
           {products.length === 0 && !isFetching && <div className="px-4 py-6 text-center text-sm text-muted">{t('No results for "{q}"', { q: debounced })}</div>}
           {products.map((p, i) => (
             <button
@@ -297,7 +299,7 @@ function UserMenu() {
         </span>
       </button>
       {open && (
-        <div className="absolute top-11 right-0 z-50 w-56 overflow-hidden rounded-xl border border-line bg-surface py-1 shadow-xl">
+        <div className="absolute top-12 right-0 z-50 w-60 animate-fade-up overflow-hidden rounded-2xl border border-line bg-surface py-1 shadow-[0_24px_60px_-20px_rgb(0_0_0/0.35)]">
           <div className="border-b border-line px-3 py-2 text-xs text-muted">
             {t('Signed in as')} <span className="font-medium text-fg">{user.username}</span>
           </div>
@@ -357,7 +359,7 @@ export function Layout() {
     <div className="min-h-full">
       <Sidebar open={sidebar} onClose={() => setSidebar(false)} />
       <div className="lg:pl-64">
-        <header className="no-print sticky top-0 z-20 flex h-14 items-center gap-2 border-b border-line bg-surface/90 px-3 backdrop-blur sm:gap-3 sm:px-5">
+        <header className="no-print sticky top-0 z-20 flex h-16 items-center gap-2 border-b border-line bg-surface/80 px-3 backdrop-blur-xl backdrop-saturate-150 sm:gap-3 sm:px-6">
           <button className="rounded-lg p-2 text-fg-2 hover:bg-surface-3 lg:hidden" onClick={() => setSidebar(true)} aria-label={t('Menu')}>
             <Menu className="size-5" />
           </button>
@@ -393,7 +395,7 @@ export function Layout() {
             <UserMenu />
           </div>
         </header>
-        <main className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6">
+        <main className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 sm:py-7 lg:px-8">
           <ErrorBoundary resetKey={location.pathname}>
             <Outlet />
           </ErrorBoundary>
