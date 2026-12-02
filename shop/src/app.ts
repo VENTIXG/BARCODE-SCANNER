@@ -7,6 +7,7 @@ import { config } from './config.js';
 import { getDb } from './db/index.js';
 import { variantFor } from './lib/thumbnails.js';
 import { SITE_IMAGES, siteImageFor, type SiteImage } from './lib/siteImages.js';
+import { appVersion } from './lib/backup.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { requireAdmin } from './middleware/auth.js';
 import { adminRouter } from './routes/admin.js';
@@ -64,12 +65,13 @@ export function createApp() {
     next();
   });
 
+  // The version too: the server tool (eshop) waits for the new version to answer after an update.
   app.get('/health', async (_req, res) => {
     try {
       await getDb().value('SELECT 1');
-      res.json({ ok: true, database: 'ok' });
+      res.json({ ok: true, database: 'ok', version: appVersion });
     } catch {
-      res.status(503).json({ ok: false, database: 'unavailable' });
+      res.status(503).json({ ok: false, database: 'unavailable', version: appVersion });
     }
   });
 

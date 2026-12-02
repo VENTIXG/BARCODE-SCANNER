@@ -53,3 +53,55 @@ describe('shop server commands', () => {
     expect(cli('reset-two-factor').code).toBe(2);
   }, 120_000);
 });
+
+describe('the commands the server tool (eshop) uses', () => {
+  it('backup with a label prints the file name last; schema-version of the database and of a backup', async () => {
+    const r = cli('backup', 'before-update-v1-7-0');
+    expect(r.code, r.err).toBe(0);
+    const name = r.out.split('\n').at(-1)!;
+    expect(name).toMatch(/^eshop_\d{4}-\d{2}-\d{2}_\d{6}_before-update-v1-7-0\.jsonl\.gz$/);
+    expect(fs.existsSync(path.join(dir, 'backups', name))).toBe(true);
+    const { latestSchemaVersion } = await import('../src/db/migrations.js');
+    expect(cli('schema-version').out).toBe(String(latestSchemaVersion));
+    expect(cli('schema-version', path.join(dir, 'backups', name)).out).toBe(String(latestSchemaVersion));
+    expect(cli('backup', 'auto').code).toBe(2);
+    expect(cli('backup', '../../x').code).toBe(2);
+  }, 120_000);
+
+  it('restore --reset rebuilds a database that a newer version had upgraded, then loads the backup', async () => {
+    const made = cli('backup', 'before-rollback');
+    expect(made.code, made.err).toBe(0);
+    const file = path.join(dir, 'backups', made.out.split('\n').at(-1)!);
+    // As if a newer version had upgraded the database: this version refuses to open it…
+    await withDb(async (db) => {
+      await db.run("INSERT INTO schema_migrations (version, name) VALUES (999, 'from_the_future')");
+      await db.exec('CREATE TABLE future_things (id INT)');
+      await db.run("INSERT INTO brands (name, slug) VALUES ('Μετά την ενημέρωση', 'meta')");
+    });
+    expect(cli('schema-version').out).toBe('999');
+    const refused = cli('restore', file, '--yes');
+    expect(refused.code).not.toBe(0);
+    expect(refused.err).toMatch(/newer version of the shop/);
+    // …and --reset needs --yes, then puts back the data of the backup at this version's schema.
+    expect(cli('restore', file, '--reset').code).toBe(2);
+    const r = cli('restore', file, '--yes', '--reset');
+    expect(r.code, r.err).toBe(0);
+    const { latestSchemaVersion } = await import('../src/db/migrations.js');
+    expect(cli('schema-version').out).toBe(String(latestSchemaVersion));
+    await withDb(async (db) => {
+      expect(await db.value("SELECT COUNT(*) FROM brands WHERE slug = 'meta'")).toBe(0);
+      expect(await db.value("SELECT to_regclass('future_things') IS NULL")).toBe(true);
+      expect(await db.value("SELECT COUNT(*) FROM users WHERE email = 'cli-owner@example.com'")).toBe(1);
+    });
+    expect(cli('restore', path.join(dir, 'nope.jsonl.gz'), '--yes', '--reset').code).toBe(2);
+  }, 180_000);
+
+  it('cloud commands without cloud settings say so', () => {
+    const env = { S3_BUCKET: '', S3_ACCESS_KEY_ID: '', S3_SECRET_ACCESS_KEY: '' };
+    Object.assign(process.env, env);
+    expect(JSON.parse(cli('offsite-status').out)).toMatchObject({ configured: false });
+    const t = cli('offsite-test');
+    expect(t.code).toBe(1);
+    expect(t.err).toMatch(/not configured/);
+  }, 60_000);
+});

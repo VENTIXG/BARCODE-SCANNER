@@ -1,11 +1,19 @@
 /**
- * Server commands (in Docker: docker compose exec shop node shop/dist/cli.js <command>):
+ * Server commands (on an installed server: sudo eshop …; in Docker: docker compose exec shop
+ * node shop/dist/cli.js <command>):
  *
  *   create-admin <email>     an administrator (password asked, or SHOP_ADMIN_PASSWORD)
  *   create-admin key         a warehouse key id and secret for WAREHOUSE_KEYS
- *   backup                   a backup now, into SHOP_BACKUP_DIR
- *   restore <file> [--yes]   replace all data with a backup (the current data is backed up first)
+ *   backup [label]           a backup now, into SHOP_BACKUP_DIR; the last line is its file name
+ *                            (labels: manual, before-update-v1-7-0, before-rollback)
+ *   restore <file> [--yes] [--reset]
+ *                            replace all data with a backup (the current data is backed up first);
+ *                            --reset rebuilds the database from nothing first: going back to an
+ *                            older version after a newer one had upgraded the database (eshop)
+ *   schema-version [file]    the database's schema version, or a backup's
  *   reset-two-factor <email> turn off two-step sign-in of a staff account (phone and recovery codes lost)
+ *   offsite-status | offsite-test | offsite-sync | offsite-list | offsite-download <name>
+ *                            copies of the backups in cloud storage (S3_* settings, lib/offsite.ts)
  *
  * During development: npm run create-admin -w shop -- <email>, npm run cli -w shop -- restore <file>.
  * With the built-in database (SHOP_DATA_DIR), stop the shop before a restore.
@@ -17,7 +25,9 @@ import bcrypt from 'bcryptjs';
 
 const [command, arg, ...rest] = process.argv.slice(2);
 const usage = () => {
-  console.error('Usage: create-admin <email> | create-admin key | backup | restore <file> [--yes] | reset-two-factor <email>');
+  console.error(
+    'Usage: create-admin <email> | create-admin key | backup [label] | restore <file> [--yes] [--reset] | schema-version [file] | reset-two-factor <email> | offsite-status | offsite-test | offsite-sync | offsite-list | offsite-download <name>',
+  );
   process.exit(2);
 };
 const ask = async (question: string) => {
@@ -34,9 +44,78 @@ if (command === 'create-admin' && arg === 'key') {
   console.log(`Warehouse: Settings → E-shop: key id ${id}, secret ${secret}`);
   process.exit(0);
 }
-if (!['create-admin', 'backup', 'restore', 'reset-two-factor'].includes(command ?? '') || (command !== 'backup' && !arg)) usage();
+const NO_ARG = ['backup', 'schema-version', 'offsite-status', 'offsite-test', 'offsite-sync', 'offsite-list'];
+const KNOWN = [...NO_ARG, 'create-admin', 'restore', 'reset-two-factor', 'offsite-download'];
+if (!KNOWN.includes(command ?? '') || (!NO_ARG.includes(command!) && !arg)) usage();
 
-const { initDb, closeDb } = await import('./db/index.js');
+// ---- Commands that need no database, or must not migrate it ------------------------------------
+
+if (command === 'schema-version') {
+  if (arg) {
+    // A backup's schema.
+    const { inspectBackup } = await import('./lib/backup.js');
+    console.log((await inspectBackup(arg)).schema);
+  } else {
+    // The database's, as it is (a newer one is not refused here).
+    const { connect } = await import('./db/index.js');
+    const raw = await connect();
+    const v = await raw.value<number>('SELECT MAX(version) FROM schema_migrations').catch(() => 0);
+    await raw.close();
+    console.log(v ?? 0);
+  }
+  process.exit(0);
+}
+
+if (command?.startsWith('offsite-') && command !== 'offsite-sync') {
+  const off = await import('./lib/offsite.js');
+  try {
+    if (command === 'offsite-status') console.log(JSON.stringify(off.offsiteStatus(), null, 2));
+    if (command === 'offsite-test') {
+      const r = await off.testOffsite();
+      console.log(`Cloud storage works: ${r.bucket} at ${r.host} (${r.ms} ms).`);
+    }
+    if (command === 'offsite-list') for (const r of await off.listRemote()) console.log(`${r.name}\t${r.size}\t${r.createdAt}${r.encrypted ? '\tencrypted' : ''}`);
+    if (command === 'offsite-download') console.log(await off.downloadRemote(arg!));
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
+  process.exit(0);
+}
+
+const { initDb, closeDb, connect, migrate } = await import('./db/index.js');
+
+// restore --reset: the database may have been upgraded by a newer version, which this one
+// cannot open. Everything is removed and built again at this version's schema, then the
+// backup is loaded. Only the server tool (eshop) uses it, after saving the current data.
+if (command === 'restore' && rest.includes('--reset')) {
+  const { inspectBackup, loadBackup, InvalidBackupError } = await import('./lib/backup.js');
+  if (!fs.existsSync(arg)) {
+    console.error(`No such file: ${arg}`);
+    process.exit(2);
+  }
+  try {
+    await inspectBackup(arg);
+  } catch (e) {
+    if (e instanceof InvalidBackupError) {
+      console.error(`${e.message}. Nothing was changed.`);
+      process.exit(1);
+    }
+    throw e;
+  }
+  if (!rest.includes('--yes')) {
+    console.error('restore --reset needs --yes (it removes all current data)');
+    process.exit(2);
+  }
+  const raw = await connect();
+  await raw.exec('DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
+  await migrate(raw);
+  await loadBackup(raw, arg);
+  await raw.close();
+  console.log('Restored on a database built anew. Everyone was signed out.');
+  process.exit(0);
+}
+
 const db = await initDb();
 
 if (command === 'create-admin') {
@@ -82,9 +161,28 @@ if (command === 'reset-two-factor') {
 }
 
 if (command === 'backup') {
-  const { backupDir, runBackup } = await import('./lib/backup.js');
-  const f = await runBackup(db, 'manual');
+  const { BACKUP_LABEL_RE, backupDir, runBackup } = await import('./lib/backup.js');
+  const label = arg ?? 'manual';
+  if (!BACKUP_LABEL_RE.test(label) || label === 'auto' || label === 'before-restore') {
+    console.error(`Unknown label ${label}: manual, before-update-v<x-y-z> or before-rollback`);
+    process.exit(2);
+  }
+  const f = await runBackup(db, label as 'manual');
   console.log(`Backup ${backupDir()}/${f.name} (${Math.round(f.size / 1024)} KB)`);
+  // The name alone, last: the server tool (eshop) reads it.
+  console.log(f.name);
+}
+
+if (command === 'offsite-sync') {
+  const { syncOffsite } = await import('./lib/offsite.js');
+  try {
+    const r = await syncOffsite();
+    console.log(r.uploaded.length ? `Uploaded: ${r.uploaded.join(', ')}` : 'Nothing new to upload.');
+  } catch (e) {
+    console.error((e as Error).message);
+    await closeDb();
+    process.exit(1);
+  }
 }
 
 if (command === 'restore') {

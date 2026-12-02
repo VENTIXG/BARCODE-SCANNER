@@ -91,6 +91,13 @@ const dailyBackup = async () => {
 setTimeout(() => void dailyBackup(), 60_000).unref();
 setInterval(() => void dailyBackup(), 30 * 60_000).unref();
 
+// Copies of the backups in cloud storage, when the server has S3_* settings (lib/offsite.ts).
+const { offsiteSettings, startOffsiteSync } = await import('./lib/offsite.js');
+if (offsiteSettings()) {
+  startOffsiteSync();
+  console.log('[shop] backups are also copied to cloud storage');
+}
+
 const stop = () => {
   server.close(() => closeDb().finally(() => process.exit(0)));
   setTimeout(() => process.exit(1), 10_000).unref();

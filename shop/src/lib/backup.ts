@@ -24,8 +24,17 @@ import type { Sql } from '../db/sql.js';
 import { latestSchemaVersion } from '../db/migrations.js';
 import { badRequest } from './errors.js';
 
-export const BACKUP_FILE_RE = /^eshop_\d{4}-\d{2}-\d{2}_\d{6}_(?:auto|manual|before-restore)\.jsonl\.gz$/;
-export type BackupLabel = 'auto' | 'manual' | 'before-restore';
+export const BACKUP_FILE_RE = /^eshop_\d{4}-\d{2}-\d{2}_\d{6}_(?:auto|manual|before-restore|before-rollback|before-update-v\d{1,4}-\d{1,4}-\d{1,4})\.jsonl\.gz$/;
+/** auto, manual, before-restore; before-update-v1-7-0 and before-rollback come from the server tool (eshop). */
+export type BackupLabel = 'auto' | 'manual' | 'before-restore' | 'before-rollback' | `before-update-v${number}-${number}-${number}`;
+export const BACKUP_LABEL_RE = /^(?:auto|manual|before-restore|before-rollback|before-update-v\d{1,4}-\d{1,4}-\d{1,4})$/;
+
+/** Called after every backup (lib/offsite.ts uploads it). */
+const listeners = new Set<(file: BackupFile, dir: string) => void>();
+export function onBackup(fn: (file: BackupFile, dir: string) => void) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
 
 const MAGIC = '#eshop-backup ';
 const DAY_MS = 24 * 3600 * 1000;
@@ -205,11 +214,20 @@ export function runBackup(db: Sql, label: BackupLabel, dir = backupDir()): Promi
   // Never two at the same time (the daily one and "Back up now").
   if (running) return running;
   running = (async () => {
+    if (!BACKUP_LABEL_RE.test(label)) throw badRequest('Unknown backup label');
     let name = `eshop_${stamp()}_${label}.jsonl.gz`;
     if (fs.existsSync(path.join(dir, name))) name = `eshop_${stamp(new Date(Date.now() + 1000))}_${label}.jsonl.gz`;
     const { size } = await writeBackup(db, path.join(dir, name));
     for (const old of listBackups(dir).slice(backupKeep())) fs.rmSync(path.join(dir, old.name), { force: true });
-    return { name, size, createdAt: new Date().toISOString() };
+    const made = { name, size, createdAt: new Date().toISOString() };
+    for (const fn of listeners) {
+      try {
+        fn(made, dir);
+      } catch {
+        /* a listener's problem is its own */
+      }
+    }
+    return made;
   })().finally(() => {
     running = null;
   });

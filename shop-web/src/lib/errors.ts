@@ -63,6 +63,7 @@ const BY_CODE: Record<string, string> = {
   NO_KEY_COLUMN: 'Επιλέξτε τη στήλη με τον κωδικό (SKU) ή το barcode.',
   TOO_MANY_ROWS: 'Πάνω από 100.000 γραμμές: χωρίστε το αρχείο.',
   NO_BACKUP_DIR: 'Δεν έχει οριστεί φάκελος αντιγράφων στον server (SHOP_BACKUP_DIR).',
+  OFFSITE_NOT_CONFIGURED: 'Τα αντίγραφα σε cloud δεν έχουν ρυθμιστεί στον server (sudo eshop offsite).',
   EMAIL_NOT_RESENDABLE: 'Το μήνυμα έχει ήδη σταλεί ή περιμένει να σταλεί.',
   // General
   TOO_LARGE: 'Το αρχείο ή τα στοιχεία είναι πολύ μεγάλα.',
@@ -109,6 +110,7 @@ export function greekMessage(status: number, code: string | undefined, message: 
     const amount = /At most ([\d.]+)/.exec(message)?.[1];
     return amount ? `Μπορούν να επιστραφούν έως ${amount.replace('.', ',')} €.` : 'Το ποσό είναι μεγαλύτερο από όσο μπορεί να επιστραφεί.';
   }
+  if (code === 'OFFSITE_FAILED') return `Το ανέβασμα στο cloud απέτυχε: ${message.replace(/^The upload to the cloud failed: /, '')}`;
   if (code === 'REFUND_FAILED') return `Ο πάροχος πληρωμών αρνήθηκε την επιστροφή: ${message.replace(/^The payment provider refused the refund: /, '')}`;
   if (code && BY_CODE[code]) return BY_CODE[code];
   if (status === 429) return 'Πολλές προσπάθειες. Δοκιμάστε ξανά σε λίγα λεπτά.';

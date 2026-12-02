@@ -15,6 +15,7 @@ import { normDecimal, toCents } from '../lib/money.js';
 import { can, ROLES } from '../lib/permissions.js';
 import { appearanceSchema, getSettings, saveSettings, settingsSchema } from '../lib/settings.js';
 import { SITE_IMAGES, makeSiteCopies, saveSiteImage, siteImageInfo, type SiteImage } from '../lib/siteImages.js';
+import { offsiteSettings, offsiteStatus, syncOffsite } from '../lib/offsite.js';
 import { slugify, uniqueSlug } from '../lib/slug.js';
 import { resolveHeldSnapshot } from '../lib/sync.js';
 import { encrypt } from '../lib/secrets.js';
@@ -523,7 +524,21 @@ adminRouter.put('/merchant-feeds', requirePermission('feeds.manage'), async (req
 
 adminRouter.get('/backups', requirePermission('settings.manage'), (_req, res) => {
   const dir = backupDir();
-  res.json({ data: { folder: dir || null, keep: backupKeep(), due: backupDue(dir), files: listBackups(dir) } });
+  // Copies in cloud storage (lib/offsite.ts): set up on the server (eshop offsite), shown here.
+  res.json({ data: { folder: dir || null, keep: backupKeep(), due: backupDue(dir), files: listBackups(dir), offsite: offsiteStatus() } });
+});
+
+/** Upload to the cloud now what is not there yet (normally right after every backup). */
+adminRouter.post('/backups/offsite-sync', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
+  if (!offsiteSettings()) throw badRequest('Cloud backup is not configured on this server (eshop offsite)', 'OFFSITE_NOT_CONFIGURED');
+  let uploaded: string[];
+  try {
+    ({ uploaded } = await syncOffsite());
+  } catch (e) {
+    throw badRequest(`The upload to the cloud failed: ${(e as Error).message}`.slice(0, 400), 'OFFSITE_FAILED');
+  }
+  await audit(getDb(), actorOf(req), 'BACKUP.OFFSITE_SYNC', 'backup', undefined, { uploaded });
+  res.json({ data: { uploaded, status: offsiteStatus() } });
 });
 
 adminRouter.post('/backups', requirePermission('settings.manage'), async (req: AuthedRequest, res) => {
