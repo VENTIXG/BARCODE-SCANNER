@@ -217,7 +217,10 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await store.goto(SHOP);
     await store.getByRole('heading', { name: 'Νέα προϊόντα' }).waitFor();
     await store.getByRole('link', { name: /Πουλόβερ μάλλινο/ }).first().click();
-    await store.getByRole('heading', { name: 'Πουλόβερ μάλλινο, ανθρακί' }).waitFor();
+    // The product page's own heading (h1): the home page's product card has the same name (h3),
+    // so a heading without its level is found before the product page has even opened.
+    await store.waitForURL(/\/p\/[^/]+$/);
+    await store.getByRole('heading', { level: 1, name: 'Πουλόβερ μάλλινο, ανθρακί' }).waitFor();
     assert.match(await store.title(), /Πουλόβερ μάλλινο, ανθρακί/);
     // Server-rendered SEO: structured data with price and availability.
     const html = await (await fetch(store.url())).text();
