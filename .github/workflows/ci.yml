@@ -4,8 +4,9 @@ name: CI
 # types, unit/API tests on the built-in PostgreSQL and on a PostgreSQL server (with an
 # S3-compatible server for cloud backups), production build, browser tests (two PCs, typing
 # in every form, the e-shop), the desktop app under a virtual display, the whole server life
-# cycle (install, update, rollback, update from the published 1.2.0) with Docker, and the
-# e-shop's Docker setup (PostgreSQL, backups and restore, HTTPS).
+# cycle (install, update, rollback, update from the published 1.2.0) with Docker, the e-shop
+# server's whole life cycle too (install-shop.sh, updates, rollback, cloud copies, a new server
+# restored from them), and the e-shop's Docker setup (PostgreSQL, backups and restore, HTTPS).
 on:
   pull_request:
   workflow_call:
@@ -98,6 +99,23 @@ jobs:
 
       - name: Install, update, broken update with rollback, backup, restore, update from 1.2.0 (real Docker)
         run: sudo -E env "PATH=$PATH" deploy/test/lifecycle.sh
+
+  shop-lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+
+      - name: E-shop server - install, update, broken update with rollback, backups, cloud copies, a new server restored (real Docker)
+        env:
+          SHOP_TEST_S3: '1'
+        run: sudo -E env "PATH=$PATH" deploy/test/shop-lifecycle.sh
 
   shop-docker:
     runs-on: ubuntu-latest

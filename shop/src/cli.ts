@@ -12,6 +12,7 @@
  *                            older version after a newer one had upgraded the database (eshop)
  *   schema-version [file]    the database's schema version, or a backup's
  *   reset-two-factor <email> turn off two-step sign-in of a staff account (phone and recovery codes lost)
+ *   reset-password <email>   a new temporary password for a staff account (changed at the next sign-in)
  *   offsite-status | offsite-test | offsite-sync | offsite-list | offsite-download <name>
  *                            copies of the backups in cloud storage (S3_* settings, lib/offsite.ts)
  *
@@ -26,7 +27,7 @@ import bcrypt from 'bcryptjs';
 const [command, arg, ...rest] = process.argv.slice(2);
 const usage = () => {
   console.error(
-    'Usage: create-admin <email> | create-admin key | backup [label] | restore <file> [--yes] [--reset] | schema-version [file] | reset-two-factor <email> | offsite-status | offsite-test | offsite-sync | offsite-list | offsite-download <name>',
+    'Usage: create-admin <email> | create-admin key | backup [label] | restore <file> [--yes] [--reset] | schema-version [file] | reset-two-factor <email> | reset-password <email> | offsite-status | offsite-test | offsite-sync | offsite-list | offsite-download <name>',
   );
   process.exit(2);
 };
@@ -45,7 +46,7 @@ if (command === 'create-admin' && arg === 'key') {
   process.exit(0);
 }
 const NO_ARG = ['backup', 'schema-version', 'offsite-status', 'offsite-test', 'offsite-sync', 'offsite-list'];
-const KNOWN = [...NO_ARG, 'create-admin', 'restore', 'reset-two-factor', 'offsite-download'];
+const KNOWN = [...NO_ARG, 'create-admin', 'restore', 'reset-two-factor', 'reset-password', 'offsite-download'];
 if (!KNOWN.includes(command ?? '') || (!NO_ARG.includes(command!) && !arg)) usage();
 
 // ---- Commands that need no database, or must not migrate it ------------------------------------
@@ -158,6 +159,33 @@ if (command === 'reset-two-factor') {
     console.log(`Two-step sign-in of ${u.email} was turned off and their sessions ended.`);
     console.log('They sign in with the password only, and set it up again under Account.');
   }
+}
+
+if (command === 'reset-password') {
+  // Letters and digits, no look-alikes (0/O, 1/l): read out over the phone if need be.
+  const alphabet = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let temp = '';
+  while (!(/\d/.test(temp) && /[a-z]/i.test(temp))) temp = Array.from(crypto.randomBytes(16), (b) => alphabet[b % alphabet.length]).join('');
+  const { audit } = await import('./lib/audit.js');
+  const changed = await db.tx(async (t) => {
+    const u = await t.get<{ id: number; email: string }>('SELECT id, email::text AS email FROM users WHERE email = ?', arg);
+    if (!u) return null;
+    await t.run(
+      `UPDATE users SET password_hash = ?, must_change_password = true, failed_logins = 0, locked_until = NULL, is_active = true,
+              token_version = token_version + 1, updated_at = now() WHERE id = ?`,
+      await bcrypt.hash(temp, 12),
+      u.id,
+    );
+    await audit(t, null, 'USER.PASSWORD_RESET', 'user', u.id, { from: 'command line' });
+    return u;
+  });
+  if (!changed) {
+    console.error(`No staff account ${arg}`);
+    await closeDb();
+    process.exit(2);
+  }
+  console.log(`New temporary password for ${changed.email} (they choose their own at the next sign-in; their sessions ended):`);
+  console.log(temp);
 }
 
 if (command === 'backup') {

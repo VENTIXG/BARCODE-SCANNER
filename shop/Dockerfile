@@ -1,8 +1,11 @@
 # E-shop image: the API (admin, storefront, warehouse integration) and the web pages
 # (shop-web: /admin and the storefront).
 # Build from the repository root:  docker build -f shop/Dockerfile -t warehouse-shop:dev .
+# Multi-architecture (what the release does): docker buildx build --platform linux/amd64,linux/arm64 ...
+# The JavaScript build runs once, on the build machine; the production dependencies are installed
+# for the target platform (sharp's image library is a binary per platform).
 # The image contains no secrets; configuration comes from the environment (shop/.env.example).
-FROM node:22-bookworm-slim AS build
+FROM --platform=$BUILDPLATFORM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json .npmrc ./
 COPY server/package.json server/
@@ -36,6 +39,6 @@ RUN mkdir -p /data/backups && chown -R node:node /data
 VOLUME ["/data"]
 USER node
 EXPOSE 4100
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --start-interval=2s --retries=3 \
   CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.SHOP_PORT||4100)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
 CMD ["node", "shop/dist/index.js"]

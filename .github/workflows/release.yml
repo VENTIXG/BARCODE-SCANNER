@@ -1,11 +1,13 @@
 name: Release
 
-# Every push: all tests (CI), server images for x86_64 and arm64, the Windows installer and a
-# real auto-update test on Windows. Download the files from the run's "Artifacts".
+# Every push: all tests (CI), server images for x86_64 and arm64 (warehouse and e-shop), the
+# Windows installer and a real auto-update test on Windows. Download the files from the run's
+# "Artifacts".
 #
 # On the default branch, when package.json has a version that has no GitHub Release yet,
 # release v<version> is published. From then on, by themselves:
 #   - servers installed with deploy/install.sh update to it at night (backup + rollback),
+#   - e-shop servers installed with deploy/install-shop.sh too,
 #   - installed Windows apps download it and install it on the next restart.
 # To release: bump the version (npm run version:patch), push.
 on:
@@ -35,7 +37,7 @@ jobs:
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           version=$(node -p "require('./package.json').version")
-          for f in server/package.json client/package.json; do
+          for f in server/package.json client/package.json shop/package.json shop-web/package.json; do
             other=$(node -p "require('./$f').version")
             if [ "$other" != "$version" ]; then echo "::error::$f has version $other, package.json has $version"; exit 1; fi
           done
@@ -63,6 +65,8 @@ jobs:
       - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
       - name: Server images (x86_64, arm64) and install files
+        env:
+          RELEASE_PARTS: ims
         run: deploy/build-release.sh dist/server linux/amd64,linux/arm64
       - name: The arm64 image is really arm64
         run: |
@@ -72,6 +76,38 @@ jobs:
         with:
           name: server-release
           path: dist/server/
+          retention-days: 30
+          if-no-files-found: error
+
+  shop:
+    needs: version
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+      - uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: E-shop images (x86_64, arm64) and install files
+        env:
+          RELEASE_PARTS: shop
+        run: deploy/build-release.sh dist/shop linux/amd64,linux/arm64
+      - name: The arm64 image is really arm64, and its image library (sharp) loads there
+        run: |
+          gunzip -c dist/shop/shop-image-arm64.tar.gz | docker load
+          image="warehouse-shop:${{ needs.version.outputs.version }}"
+          docker image inspect "$image" --format '{{.Architecture}}' | grep -x arm64
+          docker run --rm --platform linux/arm64 "$image" node -e "require('sharp')({create:{width:8,height:8,channels:3,background:'#123456'}}).webp().toBuffer().then(b=>console.log('sharp ok', process.arch, b.length))" | grep '^sharp ok arm64'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: shop-release
+          # VERSION and SHA256SUMS come from the warehouse job; the release has one of each.
+          path: |
+            dist/shop/install-shop.sh
+            dist/shop/shop-server.tar.gz
+            dist/shop/shop-image-*.tar.gz
           retention-days: 30
           if-no-files-found: error
 
@@ -118,7 +154,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [version, test, server, windows]
+    needs: [version, test, server, shop, windows]
     if: needs.version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -138,7 +174,7 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           cd dist
-          sha256sum VERSION install.sh ims-server.tar.gz ims-image-*.tar.gz Warehouse-IMS-Setup.exe latest.yml > SHA256SUMS
+          sha256sum VERSION install.sh ims-server.tar.gz ims-image-*.tar.gz install-shop.sh shop-server.tar.gz shop-image-*.tar.gz Warehouse-IMS-Setup.exe latest.yml > SHA256SUMS
           cat SHA256SUMS
           # The section "## <version>" of RELEASE_NOTES.md, if there is one, comes first.
           awk -v v="## $VERSION" '$0 == v { f = 1; next } /^## / { f = 0 } f' ../src/RELEASE_NOTES.md > ../whatsnew.md 2>/dev/null || true
@@ -149,6 +185,10 @@ jobs:
           **Server (πολλοί υπολογιστές, δικό σας domain):** σε νέο server Ubuntu/Debian:
           \`curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install.sh | sudo bash\`
           Οι servers που εγκαταστάθηκαν έτσι ενημερώνονται μόνοι τους το βράδυ (backup πρώτα, αυτόματη επιστροφή αν κάτι πάει στραβά).
+
+          **E-shop (δικός του server, δικό του domain):** σε νέο server Ubuntu/Debian:
+          \`curl -fsSL https://github.com/$GITHUB_REPOSITORY/releases/latest/download/install-shop.sh | sudo bash\`
+          Ρωτά το domain και το e-mail του διαχειριστή· HTTPS, backup κάθε μέρα και ενημερώσεις με αυτόματη επιστροφή, όπως η αποθήκη.
 
           **Windows:** κατεβάστε το **Warehouse-IMS-Setup.exe** και εγκαταστήστε το. Στην πρώτη εκκίνηση επιλέξτε «Server της εταιρείας» ή «Μόνο αυτός ο υπολογιστής».
           Τα Windows μπορεί να δείξουν «Τα Windows προστάτευσαν τον υπολογιστή σας» επειδή το πρόγραμμα δεν έχει ψηφιακή υπογραφή: «Περισσότερες πληροφορίες → Εκτέλεση οπωσδήποτε».

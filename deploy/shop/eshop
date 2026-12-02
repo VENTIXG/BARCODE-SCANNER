@@ -1,0 +1,768 @@
+#!/usr/bin/env bash
+# eshop: manage the e-shop server installed by install-shop.sh.
+#
+#   eshop status                   version, health, backups, automatic updates
+#   eshop update                   install the newest version now
+#   eshop rollback                 return to the version that ran before the last update
+#   eshop backup                   back up the database now
+#   eshop restore <file>           replace the data with a backup (the current data is kept as a copy)
+#   eshop reset-password <email>   new temporary password, e.g. for a locked-out administrator
+#   eshop reset-two-factor <email> turn off two-step sign-in (phone and recovery codes lost)
+#   eshop offsite                  set up copies of the backups in cloud storage (S3-compatible)
+#   eshop offsite-restore [name]   bring a backup back from cloud storage (e.g. on a new server)
+#   eshop auto-update on [HH:MM] | off
+#   eshop psql                     SQL console of the database (for support)
+#   eshop logs | start | stop | restart
+#
+# Every update: database backup -> new version -> health check. If the new version does not
+# become healthy, the previous version is started again (and its database copy restored
+# when the new version had already upgraded the database).
+#
+# Files: /opt/warehouse-shop/.env (settings), postgres/ (the PostgreSQL database),
+#        data/backups/ (backups), state/ (update status and history).
+set -Eeuo pipefail
+umask 022
+
+# The installation folder is where this script lives (/usr/local/bin/eshop is a link to it), so
+# systemd jobs and admins work on the right installation without any setting.
+ESHOP_HOME="${ESHOP_HOME:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)}"
+ENV_FILE="$ESHOP_HOME/.env"
+STATE_DIR="$ESHOP_HOME/state"
+DATA_DIR="$ESHOP_HOME/data"
+BACKUP_DIR="$DATA_DIR/backups"
+PG_DIR="$ESHOP_HOME/postgres"
+DOWNLOAD_DIR="$ESHOP_HOME/releases"
+DEFAULT_RELEASES_URL="https://github.com/ventixg/barcode-scanner/releases"
+APP_UID=1000 # user "node" inside the image
+HEALTH_TIMEOUT="${ESHOP_HEALTH_TIMEOUT:-180}"
+CLI=(node shop/dist/cli.js)
+
+say() { printf '%s\n' "$*"; }
+warn() { printf 'ΠΡΟΣΟΧΗ: %s\n' "$*" >&2; }
+die() {
+  printf 'ΣΦΑΛΜΑ: %s\n' "$*" >&2
+  exit 1
+}
+
+need_root() { [[ $EUID -eq 0 ]] || die "Τρέξτε την εντολή με sudo: sudo eshop $*"; }
+has_systemd() { [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null; }
+
+# ---- .env ---------------------------------------------------------------------------------
+
+env_get() { # KEY [default]
+  local v
+  v="$(grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -n1 | cut -d= -f2-)" || true
+  if [[ "$v" == \'*\' ]]; then
+    v="${v:1:${#v}-2}"
+  elif [[ "$v" == \"*\" ]]; then
+    v="${v:1:${#v}-2}"
+  fi
+  printf '%s' "${v:-${2:-}}"
+}
+
+# Values are written in single quotes, so Docker Compose takes them literally ($, #, spaces).
+env_set() { # KEY VALUE
+  local tmp line
+  [[ "$2" != *"'"* ]] || die "Η τιμή του $1 δεν μπορεί να περιέχει το σύμβολο '"
+  line="$1='$2'"
+  tmp="$(mktemp "$ENV_FILE.XXXX")"
+  if grep -qE "^$1=" "$ENV_FILE" 2>/dev/null; then
+    K="$1" L="$line" awk 'index($0, ENVIRON["K"] "=") == 1 { print ENVIRON["L"]; next } { print }' "$ENV_FILE" >"$tmp"
+  else
+    cat "$ENV_FILE" >"$tmp" 2>/dev/null || true
+    printf '%s\n' "$line" >>"$tmp"
+  fi
+  chmod 600 "$tmp"
+  mv "$tmp" "$ENV_FILE"
+}
+
+releases_url() { env_get ESHOP_RELEASES_URL "$DEFAULT_RELEASES_URL"; }
+
+# ---- Docker -------------------------------------------------------------------------------
+
+# Compose project: eshop, unless .env (or the environment) names another one.
+project() { printf '%s' "${COMPOSE_PROJECT_NAME:-$(env_get COMPOSE_PROJECT_NAME eshop)}"; }
+
+# stdin from /dev/null: docker must never read input meant for someone else (e.g. curl | bash).
+dc() { docker compose -p "$(project)" --project-directory "$ESHOP_HOME" --env-file "$ENV_FILE" "$@" </dev/null; }
+shop_id() { dc ps -q shop 2>/dev/null || true; }
+shop_running() { [[ -n "$(dc ps -q --status running shop 2>/dev/null || true)" ]]; }
+
+container_health() {
+  local id
+  id="$(shop_id)"
+  [[ -n "$id" ]] || {
+    echo missing
+    return
+  }
+  docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$id" 2>/dev/null || echo missing
+}
+
+running_version() {
+  dc exec -T shop node -e "fetch('http://127.0.0.1:4100/health').then(r=>r.json()).then(j=>{if(!j.ok)process.exit(1);console.log(j.version)}).catch(()=>process.exit(1))" 2>/dev/null
+}
+
+# Healthy = the shop answers /health (database reachable) with the expected version three times in a row.
+wait_healthy() { # VERSION
+  local end=$((SECONDS + HEALTH_TIMEOUT)) ok=0 v
+  while ((SECONDS < end)); do
+    v="$(running_version || true)"
+    if [[ "$v" == "$1" ]]; then
+      ok=$((ok + 1))
+      ((ok >= 3)) && return 0
+    else
+      ok=0
+    fi
+    sleep 2
+  done
+  return 1
+}
+
+# A command inside the shop image: in the running shop, or in a temporary container.
+shop_cli() {
+  if shop_running; then
+    dc exec -T shop "${CLI[@]}" "$@"
+  else
+    db_up
+    dc run --rm --no-deps -T shop "${CLI[@]}" "$@"
+  fi
+}
+
+# The database container.
+db_up() { dc up -d --wait db >/dev/null 2>&1 || dc up -d db >/dev/null 2>&1 || true; }
+
+# Schema version of the database, or of a backup file under data/.
+db_schema() { # [path relative to data/]
+  db_up
+  if [[ -n "${1:-}" ]]; then
+    dc run --rm --no-deps -T shop "${CLI[@]}" schema-version "/data/$1" 2>/dev/null | tail -n1
+  else
+    dc run --rm --no-deps -T shop "${CLI[@]}" schema-version 2>/dev/null | tail -n1
+  fi
+}
+
+# ---- Update status (state/) ---------------------------------------------------------------
+
+STATUS_FILE="$STATE_DIR/update.env"
+HISTORY_FILE="$STATE_DIR/history.tsv"
+
+status_get() { grep -E "^$1=" "$STATUS_FILE" 2>/dev/null | tail -n1 | cut -d= -f2- || true; }
+
+status_set() { # KEY=VALUE ...
+  mkdir -p "$STATE_DIR"
+  touch "$STATUS_FILE"
+  local kv k tmp
+  for kv in "$@"; do
+    k="${kv%%=*}"
+    tmp="$(mktemp "$STATUS_FILE.XXXX")"
+    grep -vE "^$k=" "$STATUS_FILE" >"$tmp" || true
+    printf '%s\n' "${kv//$'\n'/ }" >>"$tmp"
+    mv "$tmp" "$STATUS_FILE"
+  done
+  chmod 644 "$STATUS_FILE"
+}
+
+history_add() { # FROM TO RESULT MESSAGE
+  mkdir -p "$STATE_DIR"
+  printf '%s\t%s\t%s\t%s\t%s\n' "$(date -u +%FT%TZ)" "$1" "$2" "$3" "${4//$'\t'/ }" >>"$HISTORY_FILE"
+  tail -n 50 "$HISTORY_FILE" >"$HISTORY_FILE.tmp" && mv "$HISTORY_FILE.tmp" "$HISTORY_FILE"
+  chmod 644 "$HISTORY_FILE"
+}
+
+# ---- Releases -----------------------------------------------------------------------------
+
+arch() {
+  case "$(uname -m)" in
+    x86_64 | amd64) echo amd64 ;;
+    aarch64 | arm64) echo arm64 ;;
+    *) die "Αρχιτεκτονική $(uname -m) δεν υποστηρίζεται (μόνο x86_64 και arm64)" ;;
+  esac
+}
+
+valid_version() { [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; }
+
+version_gt() { # A > B
+  [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1)" == "$1" ]]
+}
+
+latest_version() {
+  local v
+  v="$(curl -fsSL --retry 3 --max-time 30 "$(releases_url)/latest/download/VERSION" | tr -d '[:space:]')" || return 1
+  valid_version "$v" || return 1
+  printf '%s' "$v"
+}
+
+# Download and verify the e-shop files of a version into releases/<version>/.
+fetch_release() { # VERSION
+  local v="$1" dir="$DOWNLOAD_DIR/$1" base asset
+  base="$(releases_url)/download/v$v"
+  mkdir -p "$dir"
+  curl -fsSL --retry 3 --max-time 60 -o "$dir/SHA256SUMS" "$base/SHA256SUMS" || return 1
+  for asset in shop-server.tar.gz "shop-image-$(arch).tar.gz"; do
+    # A release without the e-shop (before 1.7.0) has no line for it: never "verified".
+    grep -qE " \*?$asset\$" "$dir/SHA256SUMS" || return 1
+    if [[ -f "$dir/$asset" ]] && (cd "$dir" && grep -E " \*?$asset\$" SHA256SUMS | sha256sum -c --status); then
+      continue
+    fi
+    say "  Λήψη $asset…"
+    curl -fsSL --retry 3 --max-time 1800 -o "$dir/$asset.part" "$base/$asset" || return 1
+    mv "$dir/$asset.part" "$dir/$asset"
+    (cd "$dir" && grep -E " \*?$asset\$" SHA256SUMS | sha256sum -c --status) || {
+      warn "Ο έλεγχος SHA-256 του $asset απέτυχε"
+      rm -f "$dir/$asset"
+      return 1
+    }
+  done
+}
+
+load_image() { # VERSION
+  docker image inspect "warehouse-shop:$1" >/dev/null 2>&1 && return 0
+  say "  Φόρτωση image $1…"
+  docker load -q -i "$DOWNLOAD_DIR/$1/shop-image-$(arch).tar.gz" >/dev/null || return 1
+  docker image inspect "warehouse-shop:$1" >/dev/null 2>&1
+}
+
+# Compose file and Caddy config of a version (from its downloaded shop-server.tar.gz).
+install_stack_files() { # VERSION
+  local tmp
+  tmp="$(mktemp -d)"
+  if ! tar -xzf "$DOWNLOAD_DIR/$1/shop-server.tar.gz" -C "$tmp" docker-compose.yml caddy/Caddyfile 2>/dev/null; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  mkdir -p "$ESHOP_HOME/caddy"
+  cp -f "$tmp/docker-compose.yml" "$ESHOP_HOME/docker-compose.yml"
+  if ! cmp -s "$tmp/caddy/Caddyfile" "$ESHOP_HOME/caddy/Caddyfile"; then
+    cp -f "$tmp/caddy/Caddyfile" "$ESHOP_HOME/caddy/Caddyfile"
+    CADDY_CHANGED=1
+  fi
+  rm -rf "$tmp"
+}
+
+# Everything of a version: compose file, Caddy config, this tool and the systemd units.
+install_files() { # VERSION
+  local tmp
+  tmp="$(mktemp -d)"
+  tar -xzf "$DOWNLOAD_DIR/$1/shop-server.tar.gz" -C "$tmp" || {
+    rm -rf "$tmp"
+    return 1
+  }
+  if [[ ! -f "$tmp/docker-compose.yml" || ! -f "$tmp/caddy/Caddyfile" || ! -f "$tmp/eshop" ]]; then
+    rm -rf "$tmp"
+    return 1
+  fi
+  install_stack_files "$1" || return 1
+  # Replace this script atomically: the running copy keeps reading the old file.
+  install -m 755 "$tmp/eshop" "$ESHOP_HOME/eshop.new" && mv -f "$ESHOP_HOME/eshop.new" "$ESHOP_HOME/eshop"
+  ln -sf "$ESHOP_HOME/eshop" /usr/local/bin/eshop
+  if [[ -d "$tmp/systemd" ]]; then
+    rm -rf "$ESHOP_HOME/systemd"
+    cp -r "$tmp/systemd" "$ESHOP_HOME/systemd"
+  fi
+  rm -rf "$tmp"
+  install_units
+}
+
+install_units() {
+  has_systemd || return 0
+  [[ -d "$ESHOP_HOME/systemd" ]] || return 0
+  local f time tz
+  time="$(env_get ESHOP_UPDATE_TIME 04:00)"
+  tz="$(env_get TZ Europe/Athens)"
+  [[ -f "/usr/share/zoneinfo/$tz" ]] || tz=""
+  for f in "$ESHOP_HOME"/systemd/*; do
+    sed -e "s|@ESHOP_HOME@|$ESHOP_HOME|g" -e "s|@UPDATE_TIME@|$time|g" -e "s| *@TZ@|${tz:+ $tz}|g" "$f" >"/etc/systemd/system/$(basename "$f")"
+  done
+  systemctl daemon-reload
+  systemctl enable --now eshop-update.timer eshop-watchdog.timer >/dev/null 2>&1 || warn "Δεν ενεργοποιήθηκαν οι χρονοδιακόπτες systemd"
+}
+
+prepare_dirs() {
+  mkdir -p "$DATA_DIR" "$BACKUP_DIR" "$STATE_DIR" "$DOWNLOAD_DIR" "$PG_DIR"
+  chown "$APP_UID:$APP_UID" "$DATA_DIR" "$BACKUP_DIR"
+  chmod 750 "$DATA_DIR" "$BACKUP_DIR"
+  chmod 755 "$STATE_DIR"
+}
+
+# Keep the images of the current and previous version, and their downloads.
+cleanup_old() {
+  local cur prev img v
+  cur="$(env_get ESHOP_VERSION)"
+  prev="$(env_get ESHOP_PREVIOUS_VERSION)"
+  while read -r img; do
+    v="${img#warehouse-shop:}"
+    # Only release images (x.y.z); never other local tags such as warehouse-shop:local.
+    valid_version "$v" || continue
+    [[ "$v" == "$cur" || "$v" == "$prev" ]] || docker rmi "$img" >/dev/null 2>&1 || true
+  done < <(docker images --format '{{.Repository}}:{{.Tag}}' 'warehouse-shop' 2>/dev/null)
+  for v in "$DOWNLOAD_DIR"/*; do
+    [[ -d "$v" ]] || continue
+    [[ "$(basename "$v")" == "$cur" || "$(basename "$v")" == "$prev" ]] || rm -rf "$v"
+  done
+  docker image prune -f >/dev/null 2>&1 || true
+}
+
+# ---- Update and rollback ------------------------------------------------------------------
+
+lock() {
+  exec 9>"$ESHOP_HOME/.lock"
+  flock -n 9 || die "Τρέχει ήδη άλλη εντολή eshop (ενημέρωση ή επαναφορά). Δοκιμάστε σε λίγο."
+}
+
+# Restore a backup with the program of the version now installed (run after switching versions).
+restore_db_copy() { # backup file name under data/backups
+  say "  Επαναφορά του αντιγράφου βάσης $1…"
+  dc stop shop >/dev/null 2>&1 || true
+  db_up
+  # --reset: the newer version's database is replaced completely (it was saved just before).
+  dc run --rm --no-deps -T shop "${CLI[@]}" restore "/data/backups/$1" --yes --reset
+}
+
+# Keep the current database as a backup before an older copy replaces it.
+save_current_db() {
+  local name
+  name="$(shop_cli backup before-rollback 2>/dev/null | tail -n1)" || name=""
+  if [[ -z "$name" || ! -f "$BACKUP_DIR/$name" ]]; then
+    # The new version may not even start: a dump straight from PostgreSQL (restorable with pg_restore).
+    dc stop shop >/dev/null 2>&1 || true
+    db_up
+    name="eshop_$(date +%Y-%m-%d_%H%M%S)_before-rollback.pgdump"
+    dc exec -T db pg_dump -U shop -d shop -Fc >"$BACKUP_DIR/$name" && [[ -s "$BACKUP_DIR/$name" ]] || {
+      rm -f "$BACKUP_DIR/$name"
+      return 1
+    }
+    chown "$APP_UID:$APP_UID" "$BACKUP_DIR/$name"
+  fi
+  say "  Τα τρέχοντα δεδομένα φυλάχτηκαν: data/backups/$name"
+}
+
+# Back to ESHOP_PREVIOUS_VERSION. When the newer version has upgraded the database, the copy
+# taken before that update is restored (the older program cannot read the upgraded one).
+rollback_to_previous() { # REASON auto|manual
+  local cur prev backup now_schema copy_schema restore=0
+  cur="$(env_get ESHOP_VERSION)"
+  prev="$(env_get ESHOP_PREVIOUS_VERSION)"
+  backup="$(env_get ESHOP_LAST_UPDATE_BACKUP)"
+  [[ -n "$prev" ]] || die "Δεν υπάρχει προηγούμενη έκδοση για επιστροφή."
+  if ! docker image inspect "warehouse-shop:$prev" >/dev/null 2>&1; then
+    { fetch_release "$prev" && load_image "$prev"; } || die "Δεν βρέθηκε η έκδοση $prev."
+  fi
+  [[ -f "$DOWNLOAD_DIR/$prev/shop-server.tar.gz" ]] || fetch_release "$prev" || die "Δεν βρέθηκαν τα αρχεία της έκδοσης $prev."
+  if [[ -n "$backup" && -f "$BACKUP_DIR/$backup" ]]; then
+    now_schema="$(db_schema || echo '?')"
+    copy_schema="$(db_schema "backups/$backup" || echo '?')"
+    [[ "$now_schema" != "$copy_schema" ]] && restore=1
+  fi
+  if ((restore)) && [[ "$2" == manual && "${ESHOP_FORCE:-0}" != 1 ]]; then
+    warn "Η έκδοση $cur έχει αναβαθμίσει τη βάση και η $prev δεν μπορεί να τη διαβάσει."
+    warn "Θα επανέλθει το αντίγραφο $backup: ό,τι καταχωρήθηκε μετά από αυτό (π.χ. νέες παραγγελίες) δεν θα φαίνεται."
+    warn "Τα τωρινά δεδομένα φυλάσσονται ως αντίγραφο."
+    has_tty || die "Για να συνεχίσετε: sudo ESHOP_FORCE=1 eshop rollback"
+    ask "Συνέχεια; (ν/ο)" "ο"
+    [[ "$REPLY" =~ ^[νΝyY] ]] || die "Ακυρώθηκε. Τίποτα δεν άλλαξε."
+  fi
+  say "Επιστροφή στην έκδοση $prev…"
+  status_set state=updating "message=Επιστροφή στην έκδοση $prev"
+  if ((restore)); then save_current_db || die "Δεν φυλάχτηκαν τα τρέχοντα δεδομένα: η επιστροφή σταμάτησε."; fi
+  dc stop shop >/dev/null 2>&1 || true
+  CADDY_CHANGED=0
+  install_stack_files "$prev" || die "Τα αρχεία της έκδοσης $prev είναι ελαττωματικά."
+  env_set ESHOP_VERSION "$prev"
+  env_set ESHOP_PREVIOUS_VERSION "$cur"
+  ((restore)) && restore_db_copy "$backup"
+  dc up -d --remove-orphans >/dev/null
+  [[ "$CADDY_CHANGED" == 1 ]] && dc restart caddy >/dev/null 2>&1 || true
+  if wait_healthy "$prev"; then
+    history_add "$cur" "$prev" rolled-back "$1"
+    status_set state=idle lastResult=rolled-back "message=$1"
+    say "Η έκδοση $prev τρέχει κανονικά."
+    return 0
+  fi
+  status_set state=idle lastResult=failed "message=Η επιστροφή στην $prev δεν ολοκληρώθηκε: δείτε sudo eshop logs"
+  return 1
+}
+
+do_update() { # TARGET_VERSION
+  local target="$1" cur old_prev old_backup backup
+  cur="$(env_get ESHOP_VERSION)"
+  old_prev="$(env_get ESHOP_PREVIOUS_VERSION)"
+  old_backup="$(env_get ESHOP_LAST_UPDATE_BACKUP)"
+  say "Ενημέρωση από $cur σε $target"
+  status_set state=updating "message=Ενημέρωση σε $target" "latestVersion=$target"
+
+  say "1/5 Λήψη και έλεγχος αρχείων…"
+  if ! fetch_release "$target" || ! load_image "$target"; then
+    status_set state=idle lastResult=failed "message=Η λήψη της έκδοσης $target απέτυχε. Θα ξαναδοκιμάσει αργότερα."
+    die "Η λήψη της έκδοσης $target απέτυχε. Η τρέχουσα έκδοση συνεχίζει κανονικά."
+  fi
+
+  say "2/5 Backup της βάσης…"
+  backup="$(shop_cli backup "before-update-v${target//./-}" | tail -n1)" || backup=""
+  if [[ -z "$backup" || ! -f "$BACKUP_DIR/$backup" ]]; then
+    status_set state=idle lastResult=failed "message=Το backup πριν την ενημέρωση απέτυχε. Η ενημέρωση δεν έγινε."
+    die "Το backup απέτυχε. Η ενημέρωση δεν έγινε."
+  fi
+  say "  Αντίγραφο: data/backups/$backup"
+
+  say "3/5 Εγκατάσταση αρχείων…"
+  CADDY_CHANGED=0
+  if ! install_files "$target"; then
+    install_stack_files "$cur" || true
+    status_set state=idle lastResult=failed "message=Τα αρχεία της έκδοσης $target είναι ελαττωματικά."
+    die "Τα αρχεία της έκδοσης $target είναι ελαττωματικά. Η τρέχουσα έκδοση συνεχίζει κανονικά."
+  fi
+  env_set ESHOP_LAST_UPDATE_BACKUP "$backup"
+  env_set ESHOP_PREVIOUS_VERSION "$cur"
+  env_set ESHOP_VERSION "$target"
+
+  say "4/5 Εκκίνηση της $target…"
+  docker pull -q caddy:2 >/dev/null 2>&1 || true
+  docker pull -q postgres:18 >/dev/null 2>&1 || true
+  if dc up -d --remove-orphans >/dev/null 2>&1; then
+    [[ "$CADDY_CHANGED" == 1 ]] && dc restart caddy >/dev/null 2>&1 || true
+    say "5/5 Έλεγχος λειτουργίας…"
+    if wait_healthy "$target"; then
+      env_set ESHOP_SKIP_VERSION ""
+      history_add "$cur" "$target" updated ""
+      status_set state=idle lastResult=updated "message=Ενημερώθηκε από $cur σε $target"
+      cleanup_old
+      say "Έτοιμο: τρέχει η έκδοση $target."
+      return 0
+    fi
+  fi
+  warn "Η έκδοση $target δεν ξεκίνησε σωστά. Επιστροφή στην $cur."
+  dc logs --tail 40 shop 2>&1 | sed 's/^/    /' >&2 || true
+  env_set ESHOP_SKIP_VERSION "$target"
+  if rollback_to_previous "Η έκδοση $target δεν ξεκίνησε σωστά, έγινε αυτόματη επιστροφή στην $cur. Δεν θα ξαναδοκιμαστεί αυτόματα." auto; then
+    # As if the attempt never happened: "eshop rollback" still goes to the version before $cur.
+    env_set ESHOP_PREVIOUS_VERSION "$old_prev"
+    env_set ESHOP_LAST_UPDATE_BACKUP "$old_backup"
+  fi
+  return 1
+}
+
+cmd_update() { # [--auto]
+  need_root update
+  lock
+  prepare_dirs
+  local mode="${1:-manual}" cur latest
+  cur="$(env_get ESHOP_VERSION)"
+  status_set state=checking "lastCheckAt=$(date -u +%FT%TZ)"
+  if ! latest="$(latest_version)"; then
+    status_set state=idle "message=Δεν ήταν δυνατή η σύνδεση με τον διακομιστή ενημερώσεων. Θα ξαναδοκιμάσει αργότερα."
+    die "Δεν βρέθηκε η τελευταία έκδοση (σύνδεση στο $(releases_url))."
+  fi
+  status_set "latestVersion=$latest"
+  if ! version_gt "$latest" "$cur"; then
+    status_set state=idle lastResult=up-to-date message=
+    say "Έχετε την πιο πρόσφατη έκδοση ($cur)."
+    return 0
+  fi
+  if [[ "$mode" == --auto ]]; then
+    if [[ "$(env_get ESHOP_AUTO_UPDATE true)" != true ]]; then
+      status_set state=idle lastResult=available "message=Οι αυτόματες ενημερώσεις είναι κλειστές."
+      say "Υπάρχει η έκδοση $latest (οι αυτόματες ενημερώσεις είναι κλειστές)."
+      return 0
+    fi
+    if [[ "$(env_get ESHOP_SKIP_VERSION)" == "$latest" ]]; then
+      status_set state=idle "message=Η έκδοση $latest παραλείπεται: απέτυχε σε προηγούμενη προσπάθεια."
+      say "Η έκδοση $latest παραλείπεται (απέτυχε πριν). Για νέα προσπάθεια: sudo eshop update"
+      return 0
+    fi
+  fi
+  do_update "$latest"
+}
+
+cmd_rollback() {
+  need_root rollback
+  lock
+  rollback_to_previous "Χειροκίνητη επιστροφή (eshop rollback)." manual
+}
+
+# ---- Other commands -----------------------------------------------------------------------
+
+backup_files() { find "$BACKUP_DIR" -maxdepth 1 -name 'eshop_*.jsonl.gz' 2>/dev/null; }
+
+cmd_status() {
+  need_root status
+  local health v port
+  port="$(env_get HTTPS_PORT)"
+  say "E-shop — $ESHOP_HOME"
+  say "  Διεύθυνση:           https://$(env_get SHOP_DOMAIN)$([[ -n "$port" && "$port" != 443 ]] && echo ":$port")"
+  say "  Έκδοση:              $(env_get ESHOP_VERSION) (προηγούμενη: $(env_get ESHOP_PREVIOUS_VERSION '-'))"
+  health="$(container_health)"
+  v="$(running_version || true)"
+  say "  Κατάσταση:           $health${v:+ (τρέχει η $v)}"
+  say "  Αυτόματες ενημ/σεις: $(env_get ESHOP_AUTO_UPDATE true) στις $(env_get ESHOP_UPDATE_TIME 04:00)"
+  say "  Τελευταίος έλεγχος:  $(status_get lastCheckAt) — $(status_get lastResult) $(status_get message)"
+  say "  Βάση δεδομένων:      PostgreSQL ($(du -sh "$PG_DIR" 2>/dev/null | cut -f1) στο $PG_DIR)"
+  say "  Backups:             $(backup_files | wc -l) αρχεία, τελευταίο: $(backup_files | sort | tail -n1 | xargs -r basename)"
+  say "  Cloud backup:        $([[ -n "$(env_get S3_BUCKET)" ]] && echo "ναι ($(env_get S3_BUCKET))" || echo 'όχι (sudo eshop offsite)')"
+  say "  Ελεύθερος χώρος:     $(df -h "$ESHOP_HOME" | awk 'NR==2 {print $4 " από " $2}')"
+}
+
+cmd_backup() {
+  need_root backup
+  local name
+  name="$(shop_cli backup manual | tail -n1)" || die "Το backup απέτυχε."
+  say "Αντίγραφο: $BACKUP_DIR/$name"
+}
+
+# Restore a backup file (a path, or a name in data/backups) with the version installed now.
+restore_file() { # FILE
+  local src="$1" name
+  [[ -f "$src" ]] || src="$BACKUP_DIR/$1"
+  [[ -f "$src" ]] || die "Δεν βρέθηκε το αρχείο $1"
+  [[ "$src" == *.jsonl.gz ]] || die "Το αρχείο δεν είναι backup του e-shop (.jsonl.gz)."
+  name="restore-$(date +%Y%m%d%H%M%S).jsonl.gz"
+  cp "$src" "$DATA_DIR/$name"
+  chown "$APP_UID:$APP_UID" "$DATA_DIR/$name"
+  say "Διακοπή του καταστήματος…"
+  dc stop shop >/dev/null
+  db_up
+  if ! dc run --rm --no-deps -T shop "${CLI[@]}" restore "/data/$name" --yes; then
+    rm -f "$DATA_DIR/$name"
+    dc up -d shop >/dev/null
+    wait_healthy "$(env_get ESHOP_VERSION)" || true
+    die "Η επαναφορά απέτυχε. Τα τρέχοντα δεδομένα δεν άλλαξαν."
+  fi
+  rm -f "$DATA_DIR/$name"
+  dc up -d shop >/dev/null
+  if wait_healthy "$(env_get ESHOP_VERSION)"; then
+    say "Έτοιμο. Όλοι (προσωπικό και πελάτες) συνδέονται ξανά."
+    say "Στην εφαρμογή της αποθήκης: Ρυθμίσεις → E-shop → «Αποστολή όλων ξανά», για τα τρέχοντα αποθέματα και τιμές."
+  else
+    warn "Το κατάστημα δεν απάντησε: sudo eshop logs"
+  fi
+}
+
+cmd_restore() { # FILE
+  need_root restore
+  [[ -n "${1:-}" ]] || die "Χρήση: sudo eshop restore <αρχείο .jsonl.gz, ή όνομα από data/backups>"
+  lock
+  restore_file "$1"
+}
+
+# A backup from cloud storage: the newest, or a given one (e.g. on a new server after a loss).
+cmd_offsite_restore() { # [NAME]
+  need_root offsite-restore
+  [[ -n "$(env_get S3_BUCKET)" ]] || die "Δεν έχουν ρυθμιστεί αντίγραφα στο cloud: sudo eshop offsite"
+  lock
+  local name="${1:-}" path
+  if [[ -z "$name" ]]; then
+    say "Αντίγραφα στο cloud (νεότερο πρώτο):"
+    shop_cli offsite-list | head -n 10 | sed 's/^/  /'
+    name="$(shop_cli offsite-list | head -n1 | cut -f1)"
+    [[ -n "$name" ]] || die "Δεν υπάρχει κανένα αντίγραφο στο cloud."
+    if has_tty; then
+      ask "Ποιο να επανέλθει" "$name"
+      name="$REPLY"
+    fi
+  fi
+  path="$(shop_cli offsite-download "$name" | tail -n1)" || die "Η λήψη του $name απέτυχε."
+  [[ -f "$BACKUP_DIR/$(basename "$path")" ]] || die "Η λήψη του $name απέτυχε."
+  say "Λήφθηκε: data/backups/$(basename "$path")"
+  restore_file "$(basename "$path")"
+}
+
+cmd_reset_password() {
+  need_root reset-password
+  [[ -n "${1:-}" ]] || die "Χρήση: sudo eshop reset-password <email>"
+  shop_cli reset-password "$1"
+}
+
+cmd_reset_two_factor() {
+  need_root reset-two-factor
+  [[ -n "${1:-}" ]] || die "Χρήση: sudo eshop reset-two-factor <email>"
+  shop_cli reset-two-factor "$1"
+}
+
+has_tty() { (exec </dev/tty) 2>/dev/null; }
+
+ask() { # PROMPT [default] -> REPLY
+  local p="$1" d="${2:-}"
+  REPLY=""
+  if has_tty; then
+    read -r -p "$p${d:+ [$d]}: " REPLY </dev/tty || true
+  fi
+  REPLY="${REPLY:-$d}"
+}
+
+ask_secret() { # PROMPT -> REPLY (not shown while typing)
+  REPLY=""
+  if has_tty; then
+    read -r -s -p "$1: " REPLY </dev/tty || true
+    printf '\n' >/dev/tty
+  fi
+}
+
+cmd_offsite() {
+  need_root offsite
+  has_tty || die "Η ρύθμιση γίνεται με ερωτήσεις: τρέξτε την από τερματικό (SSH)."
+  say "Αντίγραφα των backup σε cloud storage (S3-compatible)."
+  say "Χρειάζεστε ένα bucket και κλειδιά πρόσβασης από τον πάροχο, π.χ.:"
+  say "  Backblaze B2:   endpoint https://s3.<region>.backblazeb2.com  (π.χ. s3.eu-central-003.backblazeb2.com)"
+  say "  Cloudflare R2:  endpoint https://<account-id>.r2.cloudflarestorage.com, region auto"
+  say "  AWS S3:         κενό endpoint, region π.χ. eu-central-1"
+  say "  Wasabi:         endpoint https://s3.<region>.wasabisys.com"
+  say "Αφήστε το bucket κενό για να απενεργοποιήσετε τα αντίγραφα στο cloud."
+  ask "Endpoint (κενό για AWS)" "$(env_get S3_ENDPOINT)"
+  local endpoint="$REPLY"
+  ask "Region" "$(env_get S3_REGION us-east-1)"
+  local region="$REPLY"
+  ask "Bucket" "$(env_get S3_BUCKET)"
+  local bucket="$REPLY"
+  if [[ -z "$bucket" ]]; then
+    for k in S3_ENDPOINT S3_REGION S3_BUCKET S3_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY S3_PREFIX; do env_set "$k" ""; done
+    dc up -d shop >/dev/null
+    say "Τα αντίγραφα στο cloud απενεργοποιήθηκαν."
+    return 0
+  fi
+  ask "Access key ID" "$(env_get S3_ACCESS_KEY_ID)"
+  local key="$REPLY"
+  local hint=""
+  [[ -n "$(env_get S3_SECRET_ACCESS_KEY)" ]] && hint=" · κενό = το ίδιο με πριν"
+  ask_secret "Secret access key (δεν φαίνεται όσο γράφετε$hint)"
+  local secret="${REPLY:-$(env_get S3_SECRET_ACCESS_KEY)}"
+  ask "Φάκελος μέσα στο bucket" "$(env_get S3_PREFIX eshop/)"
+  local prefix="$REPLY"
+  say "Κρυπτογράφηση: τα αντίγραφα κλειδώνονται με κωδικό πριν φύγουν από τον server. Αν χαθεί ο κωδικός, δεν ανοίγουν."
+  ask_secret "Κωδικός κρυπτογράφησης (κενό = $([[ -n "$(env_get BACKUP_PASSPHRASE)" ]] && echo 'ο ίδιος με πριν' || echo 'χωρίς κρυπτογράφηση'))"
+  local pass="${REPLY:-$(env_get BACKUP_PASSPHRASE)}"
+  env_set S3_ENDPOINT "$endpoint"
+  env_set S3_REGION "$region"
+  env_set S3_BUCKET "$bucket"
+  env_set S3_ACCESS_KEY_ID "$key"
+  env_set S3_SECRET_ACCESS_KEY "$secret"
+  env_set S3_PREFIX "$prefix"
+  env_set BACKUP_PASSPHRASE "$pass"
+  dc up -d shop >/dev/null
+  wait_healthy "$(env_get ESHOP_VERSION)" || die "Το κατάστημα δεν ξεκίνησε: sudo eshop logs"
+  if shop_cli offsite-test; then
+    # A fresh backup, uploaded now, so the bucket has a copy from day one.
+    shop_cli backup manual >/dev/null && shop_cli offsite-sync || true
+    say "Έτοιμο: κάθε backup ανεβαίνει πλέον και στο cloud."
+    [[ -n "$pass" ]] && say "Φυλάξτε τον κωδικό κρυπτογράφησης κάπου ασφαλές, εκτός server."
+  else
+    warn "Η δοκιμή απέτυχε: ελέγξτε endpoint, region, bucket και κλειδιά (sudo eshop offsite)."
+    return 1
+  fi
+}
+
+cmd_auto_update() { # on [HH:MM] | off
+  need_root auto-update
+  case "${1:-}" in
+    on)
+      env_set ESHOP_AUTO_UPDATE true
+      if [[ -n "${2:-}" ]]; then
+        [[ "$2" =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]] || die "Ώρα σε μορφή ΩΩ:ΛΛ, π.χ. 04:00"
+        env_set ESHOP_UPDATE_TIME "$2"
+      fi
+      install_units
+      say "Αυτόματες ενημερώσεις: ενεργές, κάθε βράδυ στις $(env_get ESHOP_UPDATE_TIME 04:00)."
+      ;;
+    off)
+      env_set ESHOP_AUTO_UPDATE false
+      say "Αυτόματες ενημερώσεις: κλειστές. Ενημέρωση με: sudo eshop update"
+      ;;
+    *) die "Χρήση: sudo eshop auto-update on [ΩΩ:ΛΛ] | off" ;;
+  esac
+}
+
+# Every 5 minutes (systemd timer): keep the shop running.
+cmd_watchdog() {
+  [[ -f "$STATE_DIR/stopped" ]] && return 0
+  exec 9>"$ESHOP_HOME/.lock"
+  flock -n 9 || return 0 # an update or restore is running
+  local health
+  health="$(container_health)"
+  case "$health" in
+    healthy | starting) ;;
+    unhealthy)
+      echo "shop unhealthy: restarting"
+      db_up
+      dc restart shop >/dev/null 2>&1 || true
+      ;;
+    *)
+      echo "shop $health: starting"
+      dc up -d >/dev/null 2>&1 || true
+      ;;
+  esac
+  local free_mb
+  free_mb="$(df -Pm "$ESHOP_HOME" | awk 'NR==2 {print $4}')"
+  if [[ -n "$free_mb" && "$free_mb" -lt 1024 ]]; then
+    echo "low disk space (${free_mb} MB): removing old images and downloads"
+    cleanup_old
+  fi
+}
+
+# First installation or repair (install-shop.sh): files, image and start of a given version.
+cmd_bootstrap() { # VERSION
+  need_root bootstrap
+  valid_version "${1:-}" || die "Χρήση: eshop bootstrap <έκδοση>"
+  lock
+  prepare_dirs
+  say "Λήψη της έκδοσης $1…"
+  fetch_release "$1" || die "Η λήψη της έκδοσης $1 απέτυχε ($(releases_url))."
+  load_image "$1" || die "Το image της έκδοσης $1 δεν φορτώθηκε."
+  CADDY_CHANGED=0
+  install_files "$1" || die "Τα αρχεία της έκδοσης $1 είναι ελαττωματικά."
+  env_set ESHOP_VERSION "$1"
+  say "Εκκίνηση…"
+  rm -f "$STATE_DIR/stopped"
+  dc up -d --remove-orphans >/dev/null
+  [[ "$CADDY_CHANGED" == 1 ]] && dc restart caddy >/dev/null 2>&1 || true
+  if ! wait_healthy "$1"; then
+    dc logs --tail 60 shop >&2 || true
+    die "Το κατάστημα δεν ξεκίνησε (δείτε τα μηνύματα παραπάνω)."
+  fi
+  status_set state=idle lastResult=up-to-date "lastCheckAt=$(date -u +%FT%TZ)" "latestVersion=$1" message=
+  cleanup_old
+}
+
+case "${1:-help}" in
+  status) cmd_status ;;
+  update) shift; cmd_update "${1:-manual}" ;;
+  rollback) cmd_rollback ;;
+  backup) cmd_backup ;;
+  restore) shift; cmd_restore "${1:-}" ;;
+  offsite-restore) shift; cmd_offsite_restore "${1:-}" ;;
+  reset-password) shift; cmd_reset_password "${1:-}" ;;
+  reset-two-factor) shift; cmd_reset_two_factor "${1:-}" ;;
+  offsite) cmd_offsite ;;
+  auto-update) shift; cmd_auto_update "$@" ;;
+  logs)
+    need_root logs
+    dc logs -f --tail 200 shop
+    ;;
+  psql)
+    need_root psql
+    docker compose -p "$(project)" --project-directory "$ESHOP_HOME" --env-file "$ENV_FILE" exec db psql -U shop -d shop
+    ;;
+  start)
+    need_root start
+    lock
+    rm -f "$STATE_DIR/stopped"
+    dc up -d
+    ;;
+  stop)
+    need_root stop
+    lock
+    touch "$STATE_DIR/stopped"
+    dc stop
+    ;;
+  restart)
+    need_root restart
+    lock
+    rm -f "$STATE_DIR/stopped"
+    # Whatever is not running, then the shop made anew: changes in .env apply.
+    dc up -d >/dev/null
+    dc up -d --no-deps --force-recreate shop >/dev/null
+    wait_healthy "$(env_get ESHOP_VERSION)" && say "Το κατάστημα τρέχει." || die "Το κατάστημα δεν απάντησε: sudo eshop logs"
+    ;;
+  watchdog) cmd_watchdog ;;
+  bootstrap) shift; cmd_bootstrap "${1:-}" ;;
+  version) env_get ESHOP_VERSION ;;
+  help | -h | --help) sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) die "Άγνωστη εντολή: $1 (δείτε: eshop help)" ;;
+esac

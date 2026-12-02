@@ -1,0 +1,9 @@
+[Unit]
+Description=E-shop: keep the shop running and the disk tidy
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=ESHOP_HOME=@ESHOP_HOME@
+ExecStart=@ESHOP_HOME@/eshop watchdog

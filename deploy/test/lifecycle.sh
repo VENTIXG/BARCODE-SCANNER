@@ -108,7 +108,7 @@ if [[ -n "${IMS_TEST_CA:-}" ]]; then
     "$ROOT/Dockerfile" >"$WORK/Dockerfile"
   build_env=(IMS_DOCKERFILE="$WORK/Dockerfile" IMS_BUILD_ARGS="--build-context ca=$WORK/ca")
 fi
-env "${build_env[@]}" "$ROOT/deploy/build-release.sh" "$REL/download/v$V1" "linux/$ARCH" >/dev/null
+env "${build_env[@]}" RELEASE_PARTS=ims "$ROOT/deploy/build-release.sh" "$REL/download/v$V1" "linux/$ARCH" >/dev/null
 check "release $V1 built" test -s "$REL/download/v$V1/ims-image-$ARCH.tar.gz"
 
 docker build -q -t "warehouse-ims:$V2" - >/dev/null <<EOF

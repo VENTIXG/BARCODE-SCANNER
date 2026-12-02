@@ -103,6 +103,56 @@ database in 544–651 ms.
    the test. Result: 0 failures, 59 checks passed, 3 informational warnings (a comment in the
    bundled JavaScript, inline styles allowed by the CSP, "modern web application").
 
+## Server life cycle, step by step (`deploy/test/shop-lifecycle.sh`)
+
+A local web server plays GitHub Releases. Three versions are made from this checkout:
+- this code;
+- the same code, as the next version;
+- a broken version: it upgrades the database, then crashes on every start.
+
+Everything runs for real in Docker, with HTTPS from Caddy's local certificate.
+1. **Installation** with `install-shop.sh`, with no questions asked:
+   - the domain is given as `https://shop.test.local/` and cleaned up;
+   - the storefront answers over HTTPS with HSTS, `nosniff` and no `Server` header;
+   - plain HTTP is redirected (308), and `www.` is sent to the main address with the path kept
+     (301).
+2. **Secrets and the database:**
+   - the administrator signs in with the installer's password;
+   - that password is then gone from `.env` and from the running container;
+   - `.env` is readable by root only, with a generated database password, JWT secret and
+     secrets key;
+   - the database port is not published, and its files are in `postgres/`.
+3. **Automatic update** (`eshop update --auto`):
+   - a backup is taken first, and the data is kept;
+   - the administrator stays signed in;
+   - the next check finds nothing newer.
+4. **Watchdog:** a stopped shop is started again, except after `eshop stop`.
+5. **Repair:** running the installer again keeps the data and the JWT secret, so nobody is
+   signed out.
+6. **Broken update.** Within 3 minutes, without help:
+   - the previous version is back;
+   - the copy taken before the update is restored, and the schema is the old one again;
+   - the upgraded database is kept as a copy;
+   - the broken version is skipped by the nightly updates;
+   - `eshop rollback` would still go to the version before.
+7. **Backups:**
+   - `eshop backup`, then `eshop restore` of an older copy: everyone is signed out, the later
+     data is gone, and the data before the restore is kept as a copy;
+   - a file that is not a backup, or a damaged one, is refused, and the shop goes on with its
+     data.
+8. **Password reset:**
+   - `eshop reset-password` prints a temporary password, and the old one stops working;
+   - the temporary one must be changed at the next sign-in;
+   - an unknown e-mail is refused, and `eshop reset-two-factor` reaches the shop.
+9. **Cloud storage** (an S3-compatible server, VersityGW):
+   - the connection test passes;
+   - a backup goes up encrypted with a passphrase;
+   - the admin and `eshop status` show it.
+10. **A new server**, installed with the old server's secrets key, restores the newest cloud
+    copy with `eshop offsite-restore`. The old administrator signs in, and every brand is there.
+11. **Manual rollback** (`eshop rollback`): the previous version runs with the data intact, and
+    the update history has every step.
+
 ## Load: many shoppers at once (`e2e/load.mts`)
 
 **Setup:** the built shop in production mode on PostgreSQL 16, 5,000 products, on one machine
@@ -173,8 +223,13 @@ speed at 50,000 products was not measured.
 - Delivery to real mailboxes, and TLS/STARTTLS to a real mail server: these need the owner's
   e-mail account. The SMTP client is tested against a local mail server without encryption
   (sign-in, refusals, outages).
-- A public deployment with a real domain and certificate. HTTPS is tested with Caddy's local
-  certificate for `localhost`.
+- A public deployment with a real domain and a Let's Encrypt certificate. HTTPS is tested with
+  Caddy's local certificates (`tls internal`). `install-shop.sh` ran here and on CI's Ubuntu
+  machines (Docker already installed, operating system set-up skipped), not on a fresh VPS.
+- Real cloud storage providers (Backblaze B2, Cloudflare R2, AWS S3, Wasabi). The copies are
+  tested against an S3-compatible server (VersityGW) with the same signed requests.
+- The arm64 image is built and checked (sharp loads under emulation) by the release workflow;
+  the life cycle test runs on x86_64.
 - Load at 100,000 products (50,000 measured above). The concurrent-shopper load test ran with
   5,000 products on one 4-core machine, with the load generator on the same machine. A server
   of its own would give higher numbers.

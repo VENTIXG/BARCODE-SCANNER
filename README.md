@@ -103,6 +103,8 @@ npm run build && npm run e2e   # browsers: two PCs on one server (live updates, 
 npm run stage --prefix desktop && npm run e2e:desktop   # the Electron app: start screen, server/offline/local modes
 npm run test:server-lifecycle  # Docker: install.sh, update, broken update with automatic rollback, backup/restore,
                                # update of a 1.2.0 server (SQLite) to this version and back
+npm run test:shop-lifecycle    # e-shop server in Docker: install-shop.sh, update, broken update with automatic
+                               # rollback, backup/restore, password reset; SHOP_TEST_S3=1: cloud copies, new server
 deploy/test/shop-docker.sh     # the e-shop in Docker: PostgreSQL, backups and restore, HTTPS (Caddy);
                                # ZAP=1 also scans it with OWASP ZAP (any failure fails)
 npx tsx e2e/perf.mts 10000     # performance: 10,000-product import/export, search, scans, a crash during an import
@@ -134,7 +136,7 @@ CI runs all of them (`.github/workflows/ci.yml`); the Windows auto-update test r
 | **Reports** | Period report: received/dispatched units, returns, adjustments, IN vs OUT per day, top dispatched/received products, movements by type, activity by user, adjustments list, stock without sales; stock valuation by category / supplier / zone. |
 | **Global search** | Barcode, SKU, product name, supplier, category — full-text index (accent-insensitive, works for Greek); scanning into the search box opens the product. Press `/` to focus it. |
 | **Users & roles** | ADMIN (everything), MANAGER (products, inventory, adjustments, import/export, reports, activity log), WAREHOUSE USER (scanner, stock in/out, product lookup). Deactivation / role change / password reset signs the user out immediately. A password set by an administrator is temporary: at the first sign-in the user must choose their own before anything else works. |
-| **E-shop** | A separate online shop (`shop/`, `shop-web/`, its own database) fed by this application. In *Settings → E-shop* you paste a key made in the shop's admin; the connection is checked first. New products, stock and prices then reach the shop within about a second. Online orders reserve stock and become dispatch documents here by themselves. The shop sends e-mail to customers through your mail account and backs itself up every day. See [docs/shop](docs/shop/) and the Greek [admin guide](docs/shop/ADMIN_GUIDE.md). |
+| **E-shop** | A separate online shop (`shop/`, `shop-web/`, its own database) fed by this application. In *Settings → E-shop* you paste a key made in the shop's admin; the connection is checked first. New products, stock and prices then reach the shop within about a second. Online orders reserve stock and become dispatch documents here by themselves. The shop sends e-mail to customers through your mail account and backs itself up every day. It goes on its own server with one command (`install-shop.sh`: HTTPS, nightly updates with rollback, copies in cloud storage). See [docs/shop](docs/shop/DEPLOYMENT.md) and the Greek [admin guide](docs/shop/ADMIN_GUIDE.md). |
 | **Activity log** | User, action, product, previous value, new value, date, time, IP and user agent — e.g. *"admin changed minimum stock from "10" to "20" on ABC123"*, *"warehouse1 added 30 units to ABC123"*. Login attempts are logged too. |
 
 ### Barcode scanners

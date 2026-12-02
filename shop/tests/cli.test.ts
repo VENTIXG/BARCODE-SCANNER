@@ -105,3 +105,23 @@ describe('the commands the server tool (eshop) uses', () => {
     expect(t.err).toMatch(/not configured/);
   }, 60_000);
 });
+
+describe('reset-password', () => {
+  it('gives a staff account a temporary password, to be changed at the next sign-in; sessions end', async () => {
+    const before = await withDb((db) => db.value<number>("SELECT token_version FROM users WHERE email = 'cli-owner@example.com'"));
+    await withDb((db) => db.run("UPDATE users SET failed_logins = 9, locked_until = now() + interval '1 hour' WHERE email = 'cli-owner@example.com'"));
+    const r = cli('reset-password', 'cli-owner@example.com');
+    expect(r.code, r.err).toBe(0);
+    const temp = r.out.split('\n').at(-1)!;
+    expect(temp).toMatch(/^[A-Za-z2-9]{16}$/);
+    const bcrypt = (await import('bcryptjs')).default;
+    const row = await withDb((db) =>
+      db.get<{ password_hash: string; must_change_password: boolean; failed_logins: number; locked_until: unknown; token_version: number }>(
+        "SELECT password_hash, must_change_password, failed_logins, locked_until, token_version FROM users WHERE email = 'cli-owner@example.com'",
+      ),
+    );
+    expect(await bcrypt.compare(temp, row!.password_hash)).toBe(true);
+    expect(row).toMatchObject({ must_change_password: true, failed_logins: 0, locked_until: null, token_version: before! + 1 });
+    expect(cli('reset-password', 'nobody@example.com')).toMatchObject({ code: 2, err: expect.stringMatching(/No staff account/) });
+  }, 120_000);
+});

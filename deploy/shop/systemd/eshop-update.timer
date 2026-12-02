@@ -1,0 +1,11 @@
+[Unit]
+Description=E-shop: nightly check for updates
+
+[Timer]
+# Local time of the business (TZ in .env), whatever the server clock is set to.
+OnCalendar=*-*-* @UPDATE_TIME@:00 @TZ@
+RandomizedDelaySec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

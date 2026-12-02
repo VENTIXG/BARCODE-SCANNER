@@ -1,10 +1,96 @@
 # Deploying the e-shop
 
 Status: **prepared, not deployed.** Nothing has been put on a public server; that needs the
-owner's hosting and domain. The whole Docker setup below (database, backups, restore, HTTPS)
-is run for real by CI on every change (`deploy/test/shop-docker.sh`).
+owner's hosting and domain. Both ways below are run for real by CI on every change, with
+Docker:
+- the one-command installation, its updates and rollbacks, backups and cloud copies
+  (`deploy/test/shop-lifecycle.sh`);
+- the Docker Compose setup: database, backups, restore, HTTPS (`deploy/test/shop-docker.sh`).
 
-## What is needed
+## One command on a new server (recommended)
+
+The shop gets its own server: it is public, the warehouse is not. Any VPS with Ubuntu 22.04/24.04
+or Debian 12/13, x86_64 or arm64, 2 GB of memory or more (e.g. Hetzner CX22, DigitalOcean,
+Contabo). The installer is published with every release from 1.7.0 on.
+
+1. At the domain's provider, make a DNS **A** record for the domain (e.g. `katastima.gr`)
+   pointing to the server's IP address, and one for `www.katastima.gr` too.
+2. On the server, as root (SSH):
+
+   ```bash
+   curl -fsSL https://github.com/ventixg/barcode-scanner/releases/latest/download/install-shop.sh | sudo bash
+   ```
+
+   It asks for the domain and the administrator's e-mail. Then, by itself:
+   - Docker, the shop and its own PostgreSQL (never reachable from outside), HTTPS with a
+     Let's Encrypt certificate (Caddy), and `www.` sent to the main address when its DNS
+     points here;
+   - random secrets in `/opt/warehouse-shop/.env` (readable by root only), and the
+     administrator's password, shown once;
+   - a backup every day, an update every night at 04:00 (a backup first, back to the previous
+     version by itself if the new one does not start), a check every 5 minutes;
+   - security updates of the operating system, swap on small servers, the firewall's ports.
+
+   Without questions, e.g. as "user data" when the server is created:
+
+   ```bash
+   curl -fsSL https://github.com/ventixg/barcode-scanner/releases/latest/download/install-shop.sh | SHOP_DOMAIN=katastima.gr SHOP_ADMIN_EMAIL=owner@katastima.gr bash -s -- --yes
+   ```
+3. Open `https://katastima.gr/admin`, sign in, and go on from step 4 of the next section.
+4. Keep a copy of `/opt/warehouse-shop/.env` somewhere safe, off the server: moving the shop to
+   another server needs it.
+
+Running the installer again repairs the installation and updates it; data and settings stay.
+
+### Server commands
+
+| Command | What it does |
+|---|---|
+| `sudo eshop status` | address, version, health, backups, cloud copies, free space |
+| `sudo eshop update` | the newest version now (the same steps as the nightly update) |
+| `sudo eshop rollback` | back to the version that ran before the last update |
+| `sudo eshop backup` | a backup now, in `/opt/warehouse-shop/data/backups` |
+| `sudo eshop restore <file>` | replace the data with a backup (the current data is kept as a copy) |
+| `sudo eshop reset-password <email>` | a temporary password for a staff account, changed at the next sign-in |
+| `sudo eshop reset-two-factor <email>` | turn off two-step sign-in (phone and recovery codes lost) |
+| `sudo eshop offsite` | copies of the backups in cloud storage (questions; see below) |
+| `sudo eshop offsite-restore [name]` | a backup brought back from cloud storage and restored |
+| `sudo eshop auto-update on [HH:MM]` / `off` | the nightly updates and their time |
+| `sudo eshop logs` · `start` · `stop` · `restart` | the shop's messages, and starting or stopping it |
+
+Settings changed by hand in `.env` apply with `sudo eshop restart`. Other names of the shop
+go in `SHOP_REDIRECT_DOMAINS` (comma separated), each sent to the main address.
+
+### Copies in cloud storage
+
+`sudo eshop offsite` asks for an S3-compatible bucket and its keys (Backblaze B2, Cloudflare
+R2, AWS S3, Wasabi and others), checks them, and uploads a first copy. From then on every
+backup goes up too, and the bucket keeps the newest 60 (`S3_KEEP`).
+- With a passphrase, the copies are encrypted on the server (AES-256-GCM) before they leave
+  it. Without the passphrase they cannot be opened: keep it off the server.
+- The admin shows the last upload and any error under **Settings → Backups**, with a button to
+  upload now.
+
+### Moving to a new server, or after losing one
+
+1. Install the new server with the old `.env`'s `SHOP_JWT_SECRET` and `SHOP_SECRETS_KEY`, so
+   the secrets stored in the data (mail password, warehouse keys) stay readable:
+
+   ```bash
+   curl -fsSL https://github.com/ventixg/barcode-scanner/releases/latest/download/install-shop.sh | sudo env SHOP_JWT_SECRET='…' SHOP_SECRETS_KEY='…' bash
+   ```
+2. Bring the data back:
+   - from cloud storage: `sudo eshop offsite` with the same bucket (and passphrase), then
+     `sudo eshop offsite-restore`;
+   - or from a downloaded backup: `sudo eshop restore /path/to/eshop_….jsonl.gz`.
+3. Point the domain's DNS to the new server. In the warehouse app, press **Send everything
+   again** (Settings → E-shop).
+
+## By hand, with Docker Compose
+
+For a server you already run (another reverse proxy, other services next to it).
+
+### What is needed
 
 - A Linux server or VPS with Docker (Compose 2.24 or newer).
 - A domain, e.g. `shop.example.com`, whose DNS A record points to the server; ports 80 and 443
@@ -13,7 +99,7 @@ is run for real by CI on every change (`deploy/test/shop-docker.sh`).
   Gmail with an app password, a transactional provider).
 - A Stripe account, only for card payments.
 
-## Steps
+### Steps
 
 1. Copy the settings and fill them in: `cp shop/.env.example shop/.env`.
    - `SHOP_DB_PASSWORD`: a long random string (`openssl rand -hex 24`).
@@ -55,8 +141,10 @@ tables and columns; they never delete data.
 
 ## Backups
 
-The shop backs up its database **every day** into the `shop-data` volume (`/data/backups`) and
-keeps the newest 14 (`SHOP_BACKUP_KEEP`).
+The shop backs up its database **every day** and keeps the newest 14 (`SHOP_BACKUP_KEEP`):
+in `/opt/warehouse-shop/data/backups` on an installed server, in the `shop-data` volume
+(`/data/backups`) with Docker Compose. The commands below are for Docker Compose; an installed
+server has `sudo eshop backup | restore | offsite` (above).
 - Administrators make one now and download them in **Settings → Backups**. Downloads are
   recorded in the history.
 - A failed automatic backup appears in the admin's notifications.
@@ -105,11 +193,13 @@ Notes:
 | `SHOP_SECRETS_KEY` | optional: the key of the secrets entered in the admin (default: derived from `SHOP_JWT_SECRET`) |
 | `SHOP_PUBLIC_URL` | the public address, for links in e-mails and payments (or Settings → Store) |
 | `SHOP_DOMAIN` | the domain Caddy serves with HTTPS (profile `https`) |
+| `SHOP_REDIRECT_DOMAINS` | optional: other names (e.g. `www.`), each sent to `SHOP_DOMAIN` with its own certificate |
 | `SHOP_ADMIN_EMAIL`, `SHOP_ADMIN_PASSWORD` | the first administrator, created once |
 | `SHOP_SMTP_HOST`, `_PORT`, `_SECURITY`, `_USER`, `_PASSWORD`, `_FROM`, `_FROM_NAME` | optional: the mail server, instead of Settings → E-mail |
 | `WAREHOUSE_KEYS` | optional: warehouse keys `id:secret`, instead of keys made in the admin |
 | `SHOP_BACKUP_DIR`, `SHOP_BACKUP_KEEP` | backup folder (`/data/backups` in the image) and how many to keep (14) |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | card payments |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PREFIX`, `S3_KEEP`, `BACKUP_PASSPHRASE` | optional: copies of the backups in cloud storage (`eshop offsite` sets them) |
 | `SHOP_STORE_ORIGINS` | another site that reads the store API from a browser (CORS) |
 
 ## Environments

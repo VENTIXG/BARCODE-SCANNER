@@ -1,0 +1,82 @@
+# E-shop production stack, installed and kept up to date by install-shop.sh and `eshop`.
+# Settings: .env next to this file (created by install-shop.sh). Data: ./postgres (database),
+# ./data (backups). Do not edit here: updates replace this file. Put local changes in
+# docker-compose.override.yml instead.
+#
+# Database: PostgreSQL in its own container, reachable only by the shop (no published port).
+name: eshop
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_DB: shop
+      POSTGRES_PASSWORD: ${SHOP_DB_PASSWORD:?SHOP_DB_PASSWORD is not set in .env}
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C.UTF-8
+      TZ: ${TZ:-Europe/Athens}
+    volumes:
+      - ./postgres:/var/lib/postgresql
+    shm_size: 256mb
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shop -d shop -h 127.0.0.1"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+      start_interval: 1s
+    logging: *logging
+
+  shop:
+    image: warehouse-shop:${ESHOP_VERSION:?ESHOP_VERSION is not set in .env}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    # Every setting of .env reaches the shop (SHOP_*, S3_*, STRIPE_*: shop/.env.example lists them);
+    # the ones below are fixed by this stack.
+    env_file:
+      - .env
+    environment:
+      SHOP_DATABASE_URL: postgres://shop:${SHOP_DB_PASSWORD}@db:5432/shop
+      SHOP_JWT_SECRET: ${SHOP_JWT_SECRET:?SHOP_JWT_SECRET is not set in .env}
+      SHOP_PORT: "4100"
+      SHOP_TRUST_PROXY: "1"
+      SHOP_BACKUP_DIR: /data/backups
+      TZ: ${TZ:-Europe/Athens}
+    volumes:
+      - ./data:/data
+    expose:
+      - "4100"
+    logging: *logging
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - shop
+    environment:
+      SHOP_DOMAIN: ${SHOP_DOMAIN:?SHOP_DOMAIN is not set in .env}
+      # Other names of the shop (e.g. www.), sent to SHOP_DOMAIN; none: a site only inside the container.
+      SHOP_REDIRECT_DOMAINS: ${SHOP_REDIRECT_DOMAINS:-http://localhost:2099}
+      SHOP_TLS: ${SHOP_TLS:-}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+      - "${HTTPS_PORT:-443}:443/udp"
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    logging: *logging
+
+volumes:
+  caddy-data:
+  caddy-config:

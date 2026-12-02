@@ -1,0 +1,23 @@
+# HTTPS in front of the e-shop. Caddy gets and renews the certificates (Let's Encrypt) by itself:
+# the domains must point (DNS A record) to this server and ports 80 and 443 must be open.
+# Used by an installed server (deploy/shop/docker-compose.yml, managed by eshop) and by
+# docker-compose.shop.yml (profile "https"). SHOP_TLS is empty, or "tls internal" in tests.
+{$SHOP_DOMAIN} {
+	{$SHOP_TLS}
+	encode zstd gzip
+	reverse_proxy shop:4100
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Content-Type-Options "nosniff"
+		-Server
+	}
+}
+
+# Other names of the shop, e.g. www.example.gr (SHOP_REDIRECT_DOMAINS, comma separated): each
+# gets its own certificate and sends visitors to the main address. When there are none, this is
+# a site reachable only inside the container.
+{$SHOP_REDIRECT_DOMAINS:http://localhost:2099} {
+	{$SHOP_TLS}
+	redir https://{$SHOP_DOMAIN}{uri} permanent
+}

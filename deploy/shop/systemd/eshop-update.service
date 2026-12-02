@@ -1,0 +1,11 @@
+[Unit]
+Description=E-shop: install a new version if there is one (backup first, rollback on failure)
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+Environment=ESHOP_HOME=@ESHOP_HOME@
+ExecStart=@ESHOP_HOME@/eshop update --auto
+TimeoutStartSec=45min
