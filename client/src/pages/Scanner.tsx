@@ -75,9 +75,10 @@ export default function Scanner() {
   const seq = useRef(0);
 
   const focusScan = () => {
-    // Immediately (a scanner may already be sending the next code) and again after re-render.
+    // Immediately (a scanner may already be sending the next code) and again after re-render,
+    // unless the person has moved on to another field (e.g. the quantity per scan).
     picker.current?.focus();
-    setTimeout(() => picker.current?.focus(), 30);
+    picker.current?.refocusSoon(30);
   };
   useEffect(() => {
     focusScan();

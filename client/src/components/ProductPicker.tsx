@@ -10,7 +10,21 @@ import { ProductThumb, StockBadge } from './ui';
 
 export interface ProductPickerHandle {
   focus: () => void;
+  /**
+   * Focus again shortly, after the page has re-rendered (a scanner may already be sending the
+   * next code), unless the person has meanwhile moved to another field to type in: taking the
+   * focus back from, say, the quantity field sent the digits being typed into the scan field.
+   */
+  refocusSoon: (ms?: number) => void;
 }
+
+/** A field that takes typed text (not a button, checkbox or radio). */
+const typingIn = (el: Element | null) =>
+  !!el &&
+  ((el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color'].includes(el.type)) ||
+    el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLSelectElement ||
+    (el as HTMLElement).isContentEditable);
 
 /**
  * Combined barcode-scan + product search input.
@@ -40,7 +54,20 @@ export const ProductPicker = forwardRef<
   const lastKey = useRef(0);
   const typedFast = useRef(true);
 
-  useImperativeHandle(ref, () => ({ focus: () => input.current?.focus() }), []);
+  useImperativeHandle(
+    ref,
+    () => ({
+      focus: () => input.current?.focus(),
+      refocusSoon: (ms = 30) => {
+        setTimeout(() => {
+          const el = document.activeElement;
+          if (el !== input.current && typingIn(el)) return;
+          input.current?.focus();
+        }, ms);
+      },
+    }),
+    [],
+  );
 
   useEffect(() => {
     const id = setTimeout(() => setDebounced(text.trim()), 200);

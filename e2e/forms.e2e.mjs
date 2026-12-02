@@ -190,6 +190,25 @@ describe('typing in forms, key by key', () => {
     await closeDialog();
   });
 
+  // Choosing "Fixed qty" puts the cursor in the scan field, and again 30 ms later. A person who
+  // went to the quantity field within those 30 ms (or a slow PC) had the digits typed there
+  // land in the scan field, and scans counted the old quantity (seen as a flaky two-PC test).
+  it('scanner: going to the quantity right after choosing "Fixed qty" keeps the cursor there', async () => {
+    await page.goto(`${BASE}/scanner`);
+    await page.getByRole('radio', { name: 'Σταθερή ποσ.' }).click();
+    const qty = page.getByLabel('Ποσότητα ανά scan');
+    // Straight away, inside the page's 30 ms: no waiting as Playwright's fill would do.
+    await qty.evaluate((el) => {
+      el.focus();
+      el.select();
+    });
+    await page.waitForTimeout(120);
+    assert.equal(await qty.evaluate((el) => document.activeElement === el), true, 'the quantity field kept the cursor');
+    await page.keyboard.type('20', { delay: KEY_DELAY });
+    assert.equal(await qty.inputValue(), '20');
+    assert.equal(await page.locator('input[placeholder^="Σκανάρετε barcode"]').inputValue(), '', 'nothing went into the scan field');
+  });
+
   for (const [path, label] of [
     ['/products/new', 'New product page'],
     ['/stock-in', 'Stock in document'],

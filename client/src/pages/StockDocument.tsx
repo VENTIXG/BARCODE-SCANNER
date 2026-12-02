@@ -176,7 +176,7 @@ function Editor({ kind }: { kind: Kind }) {
       };
     });
     picker.current?.focus();
-    setTimeout(() => picker.current?.focus(), 20);
+    picker.current?.refocusSoon(20);
   };
 
   // Prefill from the Low Stock page ("Receive selected")
