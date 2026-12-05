@@ -227,6 +227,14 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     assert.match(html, /"@type":"Product".*"price":"59.90".*InStock/);
     assert.doesNotMatch(html, /18\.00|purchase/i);
     await shot(store, '03-store-product');
+    // A favourite: the heart, then the favourites page (kept in this browser).
+    await store.getByRole('button', { name: 'Προσθήκη στα αγαπημένα: Πουλόβερ μάλλινο, ανθρακί' }).first().click();
+    await store.getByRole('button', { name: 'Αφαίρεση από τα αγαπημένα: Πουλόβερ μάλλινο, ανθρακί' }).first().waitFor();
+    await store.goto(`${SHOP}/wishlist`);
+    await store.getByRole('heading', { level: 1, name: 'Αγαπημένα' }).waitFor();
+    await store.getByRole('link', { name: 'Πουλόβερ μάλλινο, ανθρακί' }).first().click();
+    await store.waitForURL(/\/p\/[^/]+$/);
+    await store.getByRole('heading', { level: 1, name: 'Πουλόβερ μάλλινο, ανθρακί' }).waitFor();
     await store.getByRole('button', { name: 'Περισσότερα' }).click();
     await store.getByRole('button', { name: 'Προσθήκη στο καλάθι' }).click();
     await store.getByText('Προστέθηκε στο καλάθι').waitFor();
@@ -302,6 +310,18 @@ test('warehouse product → admin → storefront order → warehouse dispatch �
     await page.goto(`${SHOP}/admin/`);
     await page.getByText('Τελευταίες κινήσεις αποθέματος').waitFor();
     await shot(page, '07-admin-dashboard');
+
+    // The boutique design (Appearance): chosen in the admin, the storefront follows from the first paint.
+    await page.goto(`${SHOP}/admin/appearance`);
+    await page.getByText('Boutique', { exact: true }).click();
+    await page.getByRole('button', { name: 'Αποθήκευση' }).click();
+    await page.getByText(/Αποθηκεύτηκε/).waitFor();
+    await store.goto(SHOP);
+    assert.equal(await store.locator('html').getAttribute('data-template'), 'boutique');
+    assert.match(await (await fetch(SHOP)).text(), /data-template="boutique"/);
+    await store.getByRole('heading', { level: 1 }).first().waitFor();
+    await store.getByRole('link', { name: 'Αγαπημένα, 1' }).waitFor();
+    await shot(store, '11-store-boutique');
     await customer.close();
   } finally {
     await browser.close();

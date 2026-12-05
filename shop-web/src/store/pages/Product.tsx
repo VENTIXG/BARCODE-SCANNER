@@ -12,6 +12,7 @@ import { useAddToCart, useProducts, useSettings, type Detail } from '../data';
 import { useT, useTitle } from '../i18n';
 import { Btn, Eyebrow, Img, Loading, Price, Stepper, btnClass } from '../kit';
 import { ProductCard } from './ProductCard';
+import { WishButton } from '../wishlist';
 
 /** Full-screen pictures: arrows, swipe, Escape. */
 function Lightbox({ images, start, onClose }: { images: Detail['images']; start: number; onClose: () => void }) {
@@ -308,6 +309,7 @@ export function ProductPage() {
               <Btn look="ink" size="lg" className={clsx('min-w-[200px] flex-1', added && '!bg-ok !text-white')} disabled={!needsSize && !target?.inStock} loading={add.isPending} onClick={doAdd} icon={added ? <Check className="size-4" /> : undefined}>
                 {added ? t('Προστέθηκε') : label}
               </Btn>
+              <WishButton slug={d.slug} title={d.title} size="lg" />
             </div>
             <p className="mt-3 flex items-center gap-2 text-[13px]">
               {target?.inStock ? (

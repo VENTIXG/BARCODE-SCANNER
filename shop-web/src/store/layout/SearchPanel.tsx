@@ -59,11 +59,11 @@ export function SearchPanel() {
               {shownCategories(categories.data)
                 .slice(0, 10)
                 .map((c) => (
-                  <Link key={c.slug} to={`/c/${c.slug}`} className="rounded-full border border-line-strong px-4 py-2 text-sm transition-colors hover:border-fg hover:bg-fg hover:text-bg">
+                  <Link key={c.slug} to={`/c/${c.slug}`} className="rounded-[var(--radius-btn)] border border-line-strong px-4 py-2 text-sm transition-colors hover:border-fg hover:bg-fg hover:text-bg">
                     {c.name}
                   </Link>
                 ))}
-              <Link to="/shop?sale=1" className="rounded-full border border-sale/40 px-4 py-2 text-sm text-sale transition-colors hover:bg-sale hover:text-white">
+              <Link to="/shop?sale=1" className="rounded-[var(--radius-btn)] border border-sale/40 px-4 py-2 text-sm text-sale transition-colors hover:bg-sale hover:text-white">
                 {t('Προσφορές')}
               </Link>
             </div>

@@ -118,6 +118,84 @@
   --on-accent: #0f0e0c;
 }
 
+/*
+ * Shapes and buttons of the default design ("atelier"): rounded, sentence case, dark buttons.
+ * The "boutique" design (Appearance → Design) changes them below.
+ */
+:root {
+  --radius-btn: 9999px;
+  --btn-case: none;
+  --btn-track: -0.01em;
+  --ink: var(--color-fg);
+  --on-ink: var(--color-bg);
+  --ink-hover: color-mix(in oklab, var(--color-fg) 86%, var(--color-bg));
+  /* A product card's picture: height / width. */
+  --card-ratio: 1.25;
+}
+
+/*
+ * "Boutique": a fashion house. Cream paper, warm black, the shop's colour (a deep one suits it)
+ * on every button, peach bands for offers, serif capitals, full-width pictures, square corners.
+ */
+:root[data-template='boutique'] {
+  --color-bg: #fbf8f3;
+  --color-surface: #fffdf9;
+  --color-surface-2: #f3ede4;
+  --color-surface-3: #e9e1d5;
+  --color-line: #e7dfd3;
+  --color-line-strong: #d3c7b7;
+  --color-fg: #1f1715;
+  --color-fg-2: #57483f;
+  --color-muted: #8c7c72;
+  --color-sale: #a3121a;
+  --promo-1: #fbe3d4;
+  --promo-2: #f1c9a6;
+  /* Words on photographs. */
+  --cream: #f8ead3;
+  --radius-sm: 1px;
+  --radius-md: 2px;
+  --radius-lg: 0;
+  --radius-xl: 0;
+  --radius-2xl: 0;
+  --radius-3xl: 0;
+  --radius-4xl: 0;
+  --radius-btn: 0;
+  --btn-case: uppercase;
+  --btn-track: 0.09em;
+  --ink: var(--brand);
+  --on-ink: var(--brand-contrast);
+  --ink-hover: color-mix(in oklab, var(--brand) 84%, black);
+  --card-ratio: 1.3333;
+}
+:root[data-template='boutique'][data-theme='dark'] {
+  --color-bg: #120c0b;
+  --color-surface: #1a1210;
+  --color-surface-2: #231917;
+  --color-surface-3: #2e211e;
+  --color-line: #2f2320;
+  --color-line-strong: #46342f;
+  --color-fg: #f5ece2;
+  --color-fg-2: #cdbcae;
+  --color-muted: #9a8679;
+  --color-sale: #ff8a80;
+  --promo-1: #3a2420;
+  --promo-2: #4d2d23;
+  --ink: var(--accent);
+  --on-ink: #120c0b;
+  --ink-hover: var(--accent-hover);
+}
+/* Titles in serif capitals, evenly spaced; no italic flourish. `own-type` keeps a title's own spacing. */
+:root[data-template='boutique'] .font-display {
+  font-weight: 400;
+}
+:root[data-template='boutique'] :is(h1, h2, h3).font-display:not(.own-type) {
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+:root[data-template='boutique'] .font-display em {
+  font-style: normal;
+}
+
 /* The order page's check mark draws itself. */
 @keyframes draw {
   to {

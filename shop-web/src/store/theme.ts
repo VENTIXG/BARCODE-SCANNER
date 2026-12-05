@@ -23,9 +23,10 @@ export function contrastOn(hex: string) {
   return 1.05 / (l + 0.05) >= (l + 0.05) / 0.05 ? '#ffffff' : '#111111';
 }
 
-/** The shop's colour and default theme on <html>. */
-export function applyBrand(accent: string, defaultTheme: Mode) {
+/** The shop's colour, default theme and design on <html>. */
+export function applyBrand(accent: string, defaultTheme: Mode, template = 'atelier') {
   const root = document.documentElement;
+  root.setAttribute('data-template', template === 'boutique' ? 'boutique' : 'atelier');
   if (/^#[0-9a-f]{6}$/i.test(accent)) {
     root.style.setProperty('--brand', accent);
     root.style.setProperty('--brand-contrast', contrastOn(accent));

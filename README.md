@@ -103,6 +103,7 @@ npm run build && npm run e2e   # browsers: two PCs on one server (live updates, 
 npm run stage --prefix desktop && npm run e2e:desktop   # the Electron app: start screen, server/offline/local modes
 npm run test:server-lifecycle  # Docker: install.sh, update, broken update with automatic rollback, backup/restore,
                                # update of a 1.2.0 server (SQLite) to this version and back
+npm run shop:demo              # the e-shop on this computer, filled with a sample fashion shop (after npm run shop:build)
 npm run test:shop-lifecycle    # e-shop server in Docker: install-shop.sh, update, broken update with automatic
                                # rollback, backup/restore, password reset; SHOP_TEST_S3=1: cloud copies, new server
 deploy/test/shop-docker.sh     # the e-shop in Docker: PostgreSQL, backups and restore, HTTPS (Caddy);

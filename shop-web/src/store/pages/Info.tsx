@@ -27,7 +27,7 @@ export function InfoPage() {
         <ul className="-mx-4 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] lg:mx-0 lg:flex-col lg:px-0 [&::-webkit-scrollbar]:hidden">
           {others.map(([k, label]) => (
             <li key={k} className="shrink-0">
-              <NavLink to={`/info/${k}`} className={({ isActive }) => clsx('block rounded-full px-4 py-2 text-sm whitespace-nowrap transition-colors lg:rounded-xl', isActive ? 'bg-fg text-bg' : 'text-fg-2 hover:bg-fg/6 hover:text-fg')}>
+              <NavLink to={`/info/${k}`} className={({ isActive }) => clsx('block rounded-[var(--radius-btn)] px-4 py-2 text-sm whitespace-nowrap transition-colors lg:rounded-xl', isActive ? 'bg-fg text-bg' : 'text-fg-2 hover:bg-fg/6 hover:text-fg')}>
                 {t(label)}
               </NavLink>
             </li>

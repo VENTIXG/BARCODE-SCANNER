@@ -71,7 +71,7 @@ beforeAll(async () => {
 describe('appearance', () => {
   it('starts from the defaults, which the store reads', async () => {
     const a = (await owner.get('/api/admin/appearance')).body.data;
-    expect(a.appearance).toEqual({ accent: '#1f5c4b', headline: '', subheadline: '', cta: '', announcement: '', theme: 'system', instagram: '', facebook: '', tiktok: '' });
+    expect(a.appearance).toEqual({ accent: '#1f5c4b', headline: '', subheadline: '', cta: '', announcement: '', theme: 'system', template: 'atelier', instagram: '', facebook: '', tiktok: '' });
     expect(a.images).toEqual({ logo: null, hero: null });
     const s = await storeSettings();
     expect(s.appearance.accent).toBe('#1f5c4b');
@@ -86,6 +86,7 @@ describe('appearance', () => {
       cta: 'Ανακαλύψτε',
       announcement: 'Δωρεάν αποστολή για αγορές άνω των 50 €',
       theme: 'light',
+      template: 'boutique',
       instagram: 'https://www.instagram.com/atelier',
       facebook: 'https://facebook.com/atelier',
       tiktok: '',
@@ -94,6 +95,8 @@ describe('appearance', () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     expect(r.body.data).toEqual(look);
     expect((await storeSettings()).appearance).toEqual(look);
+    // Never kept by the browser: a change shows on the next page at once.
+    expect((await request(app).get('/api/v1/store/settings')).headers['cache-control']).toBe('no-cache');
     const log = await getDb().get<{ action: string }>("SELECT action FROM audit_logs WHERE action = 'SETTINGS.APPEARANCE' ORDER BY id DESC LIMIT 1");
     expect(log?.action).toBe('SETTINGS.APPEARANCE');
   });
@@ -106,6 +109,7 @@ describe('appearance', () => {
     ['a link without https', { tiktok: 'http://www.tiktok.com/@atelier' }],
     ['a script link', { instagram: 'javascript:alert(1)' }],
     ['an unknown theme', { theme: 'neon' }],
+    ['an unknown design', { template: 'neon' }],
     ['a very long title', { headline: 'x'.repeat(121) }],
     ['an unknown field', { css: 'body{display:none}' }],
   ])('refuses %s', async (_name, change) => {
@@ -117,9 +121,10 @@ describe('appearance', () => {
 
   it('a stored look missing a newer field still loads, with the default for it', async () => {
     const before = (await owner.get('/api/admin/appearance')).body.data.appearance;
-    const { tiktok: _drop, ...older } = before;
+    const { tiktok: _drop, template: _design, ...older } = before;
     await getDb().run("UPDATE settings SET value = ?::jsonb WHERE key = 'appearance'", JSON.stringify(older));
-    expect((await storeSettings()).appearance).toEqual({ ...before, tiktok: '' });
+    // A shop saved before the designs existed keeps the one it had.
+    expect((await storeSettings()).appearance).toEqual({ ...before, tiktok: '', template: 'atelier' });
   });
 });
 

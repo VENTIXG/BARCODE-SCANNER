@@ -24,6 +24,11 @@ export const appearanceSchema = z
     announcement: z.string().trim().max(160),
     /** Light, dark, or as the visitor's device is set. */
     theme: z.enum(['light', 'dark', 'system']),
+    /**
+     * The storefront's design: 'atelier' (calm and editorial, rounded) or 'boutique' (fashion:
+     * cream and a deep colour, serif capitals, full-width pictures, square corners).
+     */
+    template: z.enum(['atelier', 'boutique']),
     instagram: social(['instagram.com']),
     facebook: social(['facebook.com']),
     tiktok: social(['tiktok.com']),
@@ -99,7 +104,7 @@ export const DEFAULT_SETTINGS: Settings = {
   twoFactorForAdmins: false,
   merchantFeeds: { skroutz: false, google: false, skroutzAvailability: 'Διαθέσιμο από 1 έως 3 ημέρες' },
   pages: {},
-  appearance: { accent: '#1f5c4b', headline: '', subheadline: '', cta: '', announcement: '', theme: 'system', instagram: '', facebook: '', tiktok: '' },
+  appearance: { accent: '#1f5c4b', headline: '', subheadline: '', cta: '', announcement: '', theme: 'system', template: 'atelier', instagram: '', facebook: '', tiktok: '' },
 };
 
 export async function getSettings(t: Sql): Promise<Settings> {

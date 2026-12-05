@@ -25,7 +25,8 @@
     "version:patch": "npm version patch --no-git-tag-version --workspaces --include-workspace-root",
     "version:minor": "npm version minor --no-git-tag-version --workspaces --include-workspace-root",
     "shop:dev": "npm run dev -w shop",
-    "shop:build": "npm run build -w shop-web && npm run build -w shop"
+    "shop:build": "npm run build -w shop-web && npm run build -w shop",
+    "shop:demo": "node shop/scripts/demo.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.1.0",

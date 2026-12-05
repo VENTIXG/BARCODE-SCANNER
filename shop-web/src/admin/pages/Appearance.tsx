@@ -16,6 +16,7 @@ interface Look {
   cta: string;
   announcement: string;
   theme: 'light' | 'dark' | 'system';
+  template: 'atelier' | 'boutique';
   instagram: string;
   facebook: string;
   tiktok: string;
@@ -32,7 +33,45 @@ interface Data {
 }
 
 /** Colours that suit a shop, as a start. */
-const PRESETS = ['#1f5c4b', '#1d3a5f', '#6b2d5c', '#b4532a', '#8a6d1e', '#2f2f2f', '#0f766e', '#be123c'];
+const PRESETS = ['#1f5c4b', '#1d3a5f', '#6b2d5c', '#5a0b0b', '#b4532a', '#8a6d1e', '#2f2f2f', '#0f766e', '#be123c'];
+
+/** The storefront's designs, each with a small sketch of its home page. */
+const TEMPLATES: { value: Look['template']; label: string; text: string }[] = [
+  { value: 'atelier', label: 'Atelier', text: 'Ήρεμο και editorial: στρογγυλές γωνίες, μεγάλα serif γράμματα, το χρώμα σας στις λεπτομέρειες.' },
+  { value: 'boutique', label: 'Boutique', text: 'Μόδα: κρεμ φόντο, το χρώμα σας σε κάθε κουμπί, serif κεφαλαία, φωτογραφίες σε όλο το πλάτος, τετράγωνες γωνίες.' },
+];
+
+function Sketch({ template, accent }: { template: Look['template']; accent: string }) {
+  if (template === 'boutique')
+    return (
+      <div className="flex h-24 flex-col overflow-hidden bg-[#fbf8f3]" aria-hidden>
+        <div className="flex h-4 items-center justify-center text-[6px] tracking-[0.3em] text-[#1f1715]">BOUTIQUE</div>
+        <div className="h-1.5 bg-[#f1c9a6]" />
+        <div className="flex flex-1 items-end justify-center bg-[linear-gradient(135deg,#8c6f5f,#3b2a24)] pb-2">
+          <span className="h-1.5 w-12 bg-[#f8ead3]" />
+        </div>
+        <div className="h-3" style={{ background: accent }} />
+        <div className="grid grid-cols-4 gap-px bg-[#fbf8f3]">
+          {[0, 1, 2, 3].map((i) => (
+            <span key={i} className="h-3 bg-[#d8c7b8]" />
+          ))}
+        </div>
+      </div>
+    );
+  return (
+    <div className="flex h-24 flex-col overflow-hidden bg-[#f7f6f2] p-2" aria-hidden>
+      <div className="h-1.5 rounded-full" style={{ background: accent }} />
+      <div className="mt-2 grid flex-1 grid-cols-[1fr_0.8fr] items-center gap-2">
+        <div className="space-y-1">
+          <span className="block h-2 w-14 rounded-full bg-[#15130f]" />
+          <span className="block h-2 w-10 rounded-full bg-[#15130f]/70" />
+          <span className="mt-2 block h-2.5 w-9 rounded-full bg-[#15130f]" />
+        </div>
+        <span className="h-full rounded-lg bg-[#d9d2c4]" />
+      </div>
+    </div>
+  );
+}
 const THEMES: { value: Look['theme']; label: string; icon: typeof Sun }[] = [
   { value: 'system', label: 'Όπως η συσκευή', icon: Monitor },
   { value: 'light', label: 'Φωτεινό', icon: Sun },
@@ -122,6 +161,7 @@ function Picture({ kind, title, hint, image, canEdit, wide }: { kind: 'logo' | '
 
 /** A small picture of the home page's top, with the colour and words being edited. */
 function Preview({ f, name, hero, logo }: { f: Look; name: string; hero: SiteImage | null; logo: SiteImage | null }) {
+  if (f.template === 'boutique') return <BoutiquePreview f={f} name={name} hero={hero} logo={logo} />;
   const headline = f.headline || 'Νέα σεζόν, νέες αφίξεις';
   const words = headline.trim().split(/\s+/);
   const last = words.length > 1 ? words.pop() : null;
@@ -154,6 +194,34 @@ function Preview({ f, name, hero, logo }: { f: Look; name: string; hero: SiteIma
             </span>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+function BoutiquePreview({ f, name, hero, logo }: { f: Look; name: string; hero: SiteImage | null; logo: SiteImage | null }) {
+  const dark = f.theme === 'dark';
+  return (
+    <div className={clsx('overflow-hidden border border-line text-left shadow-[0_20px_50px_-30px_rgb(0_0_0/0.4)]', dark ? 'bg-[#120c0b] text-[#f5ece2]' : 'bg-[#fbf8f3] text-[#1f1715]')}>
+      <div className="flex items-center justify-between px-4 py-2.5 text-[10px]">
+        <Search className="size-3 opacity-70" aria-hidden />
+        {logo ? <img src={logo.url} alt="" className={clsx('h-4 w-auto', dark && 'brightness-0 invert')} /> : <span className="font-display text-[13px] tracking-[0.3em] uppercase">{name}</span>}
+        <ShoppingBag className="size-3 opacity-70" aria-hidden />
+      </div>
+      <div className={clsx('truncate px-3 py-1 text-center text-[9px] font-medium tracking-[0.12em] uppercase', dark ? 'bg-[#4d2d23]' : 'bg-[#f1c9a6]')}>Δωρεάν αποστολή για αγορές άνω των …</div>
+      <div className="relative bg-[linear-gradient(135deg,#8c6f5f,#3b2a24)] text-[#f8ead3]">
+        {hero && <img src={`${hero.url}&w=640`} alt="" className="absolute inset-0 size-full object-cover" />}
+        <div className="absolute inset-0 bg-[linear-gradient(180deg,transparent_30%,rgb(0_0_0/0.55))]" />
+        <div className="relative px-5 pt-16 pb-6 text-center">
+          <p className="font-display text-[22px] leading-none tracking-[0.04em] uppercase">{f.headline || 'Νέα σεζόν, νέες αφίξεις'}</p>
+          <div className="mt-4 flex justify-center gap-2">
+            <span className="bg-[#f8ead3] px-3 py-1.5 text-[9px] font-medium tracking-[0.14em] text-[#1f1715] uppercase">{f.cta || 'Δείτε τα προϊόντα'}</span>
+            <span className="border border-[#f8ead3]/70 px-3 py-1.5 text-[9px] font-medium tracking-[0.14em] uppercase">Προσφορές</span>
+          </div>
+        </div>
+      </div>
+      <div className="px-4 py-3 text-center text-[9px] tracking-[0.16em] uppercase" style={{ background: f.accent, color: contrastOn(f.accent) }}>
+        {f.announcement || 'Δωρεάν αποστολή'}
       </div>
     </div>
   );
@@ -200,6 +268,33 @@ export function AppearancePage() {
       />
       <div className="grid gap-6 xl:grid-cols-[1fr_400px]">
         <div className="space-y-6">
+          <Card title="Σχέδιο καταστήματος">
+            <fieldset disabled={!edit} className="grid gap-3 sm:grid-cols-2">
+              <legend className="sr-only">Σχέδιο καταστήματος</legend>
+              {TEMPLATES.map((x) => (
+                <label key={x.value} className={clsx('cursor-pointer overflow-hidden rounded-xl border transition-colors', f.template === x.value ? 'border-fg ring-1 ring-fg' : 'border-line-strong hover:border-fg/40')}>
+                  <input type="radio" name="template" className="sr-only" checked={f.template === x.value} onChange={() => set('template', x.value)} />
+                  <Sketch template={x.value} accent={validHex ? f.accent : '#1f5c4b'} />
+                  <span className="block border-t border-line p-3.5">
+                    <span className="flex items-center gap-2 text-sm font-semibold">
+                      {x.label}
+                      {data.data!.appearance.template === x.value && <Badge>τώρα</Badge>}
+                    </span>
+                    <span className="mt-1 block text-[13px] leading-relaxed text-fg-2">{x.text}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            {f.template === 'boutique' && (
+              <p className="mt-4 text-[13px] text-fg-2">
+                Ταιριάζει ένα βαθύ χρώμα, π.χ. μπορντό{' '}
+                <button type="button" className="font-medium text-fg underline underline-offset-4" onClick={() => set('accent', '#5a0b0b')} disabled={!edit}>
+                  #5a0b0b
+                </button>
+                , και μια φωτογραφία αρχικής σε όλο το πλάτος.
+              </p>
+            )}
+          </Card>
           <Card title="Λογότυπο & εικόνα αρχικής">
             <div className="grid gap-6 md:grid-cols-[1fr_1.4fr]">
               <Picture kind="logo" title="Λογότυπο" hint="PNG με διάφανο φόντο ή WebP. Μπαίνει έως 800×200, χωρίς να μεγεθυνθεί." image={data.data.images.logo} canEdit={edit} />
@@ -246,7 +341,7 @@ export function AppearancePage() {
           </Card>
           <Card title="Λόγια της αρχικής">
             <fieldset disabled={!edit} className="space-y-4">
-              <Field label="Μεγάλος τίτλος" hint="Κενό: «Νέα σεζόν, νέες αφίξεις». Η τελευταία λέξη γράφεται με πλάγια γράμματα.">
+              <Field label="Μεγάλος τίτλος" hint="Κενό: «Νέα σεζόν, νέες αφίξεις». Στο Atelier η τελευταία λέξη γράφεται με πλάγια γράμματα· στο Boutique όλος ο τίτλος με κεφαλαία.">
                 <Input value={f.headline} maxLength={120} onChange={(e) => set('headline', e.target.value)} placeholder="Νέα σεζόν, νέες αφίξεις" />
               </Field>
               <Field label="Κείμενο κάτω από τον τίτλο">

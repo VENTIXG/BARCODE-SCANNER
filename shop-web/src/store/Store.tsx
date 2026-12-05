@@ -17,12 +17,15 @@ import { Checkout } from './pages/Checkout';
 import { OrderPage } from './pages/Order';
 import { Account } from './pages/Account';
 import { InfoPage } from './pages/Info';
+import { WishlistPage } from './pages/Wishlist';
+import { BoutiqueHome } from './pages/BoutiqueHome';
+import { BoutiqueFooter, BoutiqueHeader, PromoBars } from './layout/Boutique';
 
 export function Store() {
   const settings = useSettings();
   const s = settings.data;
   useEffect(() => {
-    if (s) applyBrand(s.appearance.accent, s.appearance.theme);
+    if (s) applyBrand(s.appearance.accent, s.appearance.theme, s.appearance.template);
   }, [s]);
   if (settings.isLoading) return <Loading className="min-h-screen" />;
   if (!s) return <Offline />;
@@ -88,6 +91,7 @@ function Shell() {
   const { pathname } = useLocation();
   const home = pathname === '/';
   const checkout = pathname === '/checkout';
+  const boutique = s.appearance.template === 'boutique';
   // Every new page starts at its top.
   // A block body: scrollTo returns a Promise in newer browsers, which an effect must not return.
   useEffect(() => {
@@ -98,11 +102,20 @@ function Shell() {
       <a href="#main" className="sr-only z-[70] rounded-full bg-fg px-4 py-2 text-bg focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
         {t('Μετάβαση στο περιεχόμενο')}
       </a>
-      {!checkout && <Announcement />}
-      <Header overlay={home && !!s.images.hero} minimal={checkout} />
+      {boutique ? (
+        <>
+          <BoutiqueHeader minimal={checkout} />
+          {!checkout && <PromoBars home={home} />}
+        </>
+      ) : (
+        <>
+          {!checkout && <Announcement />}
+          <Header overlay={home && !!s.images.hero} minimal={checkout} />
+        </>
+      )}
       <main id="main" className="flex-1">
         <Routes>
-          <Route path="/" element={<Home />} />
+          <Route path="/" element={boutique ? <BoutiqueHome /> : <Home />} />
           <Route path="/shop" element={<Catalog />} />
           <Route path="/search" element={<Catalog />} />
           <Route path="/c/:category" element={<Catalog />} />
@@ -113,10 +126,11 @@ function Shell() {
           <Route path="/order/:number" element={<OrderPage />} />
           <Route path="/account/*" element={<Account />} />
           <Route path="/info/:page" element={<InfoPage />} />
+          <Route path="/wishlist" element={<WishlistPage />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
-      {!checkout && <Footer />}
+      {!checkout && (boutique ? <BoutiqueFooter /> : <Footer />)}
       <CartDrawer />
       <SearchPanel />
       <MenuSheet />

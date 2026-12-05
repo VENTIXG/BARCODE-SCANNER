@@ -48,11 +48,12 @@ it.skipIf(!fs.existsSync(`${webDist}/index.html`))('a product page carries its t
   expect((await request(app).get('/admin/products')).text).toContain('Διαχείριση e-shop');
 });
 
-it.skipIf(!fs.existsSync(`${webDist}/index.html`))('every page carries the shop\'s colour and light/dark choice from the first paint; the home page its picture for link previews', async () => {
+it.skipIf(!fs.existsSync(`${webDist}/index.html`))('every page carries the shop\'s colour, light/dark choice and design from the first paint; the home page its picture for link previews', async () => {
   const before = (await owner.get('/api/admin/appearance')).body.data.appearance;
-  expect((await owner.put('/api/admin/appearance', { ...before, accent: '#f5c518', theme: 'dark' })).status).toBe(200);
+  expect((await request(app).get('/info/about')).text).toContain('data-template="atelier"');
+  expect((await owner.put('/api/admin/appearance', { ...before, accent: '#f5c518', theme: 'dark', template: 'boutique' })).status).toBe(200);
   const home = await request(app).get('/');
-  expect(home.text).toContain('<html lang="el" data-default-theme="dark" style="--brand:#f5c518;--brand-contrast:#111111">');
+  expect(home.text).toContain('<html lang="el" data-default-theme="dark" data-template="boutique" style="--brand:#f5c518;--brand-contrast:#111111">');
   expect(home.text).toContain('<meta property="og:site_name" content="E-shop">');
   expect(home.text).not.toContain('og:image');
   const sharp = (await import('sharp')).default;

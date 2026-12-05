@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
 import clsx from 'clsx';
-import { ArrowUpRight, ChevronDown, Menu, Moon, Search, ShoppingBag, Sun, User } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Heart, Menu, Moon, Search, ShoppingBag, Sun, User } from 'lucide-react';
 import { money } from '../../lib/format';
 import { sized } from '../../lib/images';
 import { shownCategories, useCart, useCategories, useMe, useSettings, type Category } from '../data';
@@ -9,6 +9,7 @@ import { useT, type Lang } from '../i18n';
 import { Drawer, IconBtn } from '../kit';
 import { useThemeChoice } from '../theme';
 import { useUi } from '../ui-state';
+import { useWishlist } from '../wishlist';
 import { INFO } from './Footer';
 
 /** The shop's logo, or its name in the display face. */
@@ -74,7 +75,7 @@ export function LangSwitch({ className, display = 'inline-flex', light }: { clas
     <button
       type="button"
       onClick={() => setLang(other)}
-      className={clsx('h-10 items-center rounded-full px-3 text-[12px] font-semibold tracking-[0.12em] transition-colors', light ? 'text-white hover:bg-white/12' : 'hover:bg-fg/6', display, className)}
+      className={clsx('h-10 items-center rounded-[var(--radius-btn)] px-3 text-[12px] font-semibold tracking-[0.12em] transition-colors', light ? 'text-white hover:bg-white/12' : 'hover:bg-fg/6', display, className)}
       aria-label={t('Γλώσσα: {lang}', { lang: other === 'en' ? 'English' : 'Ελληνικά' })}
       lang={other}
     >
@@ -91,7 +92,7 @@ export function ThemeSwitch({ className }: { className?: string }) {
   return (
     <button
       type="button"
-      className={clsx('inline-flex h-10 items-center gap-2 rounded-full px-3 text-sm transition-colors hover:bg-fg/6', className)}
+      className={clsx('inline-flex h-10 items-center gap-2 rounded-[var(--radius-btn)] px-3 text-sm transition-colors hover:bg-fg/6', className)}
       onClick={() => {
         setMode(isDark ? 'light' : 'dark');
         setIsDark(!isDark);
@@ -103,7 +104,28 @@ export function ThemeSwitch({ className }: { className?: string }) {
   );
 }
 
-function CartButton({ light }: { light?: boolean }) {
+/** The favourites, with how many there are. */
+export function WishlistLink({ light, className }: { light?: boolean; className?: string }) {
+  const { t } = useT();
+  const { list } = useWishlist();
+  return (
+    <Link
+      to="/wishlist"
+      aria-label={t('Αγαπημένα, {n}', { n: list.length })}
+      title={t('Αγαπημένα')}
+      className={clsx('relative inline-flex size-10 items-center justify-center rounded-full transition-colors', light ? 'text-white hover:bg-white/12' : 'hover:bg-fg/6', className)}
+    >
+      <Heart className="size-[20px]" strokeWidth={1.6} />
+      {list.length > 0 && (
+        <span key={list.length} className="absolute -top-0.5 -right-0.5 flex h-[18px] min-w-[18px] animate-pop items-center justify-center rounded-full bg-accent px-1 text-[10.5px] font-semibold text-on-accent tabular">
+          {list.length}
+        </span>
+      )}
+    </Link>
+  );
+}
+
+export function CartButton({ light }: { light?: boolean }) {
   const { t } = useT();
   const ui = useUi();
   const cart = useCart();
@@ -121,10 +143,14 @@ function CartButton({ light }: { light?: boolean }) {
 }
 
 /** Subcategories under a top category, opened by pointer or keyboard. */
-function MegaItem({ c, children: kids, light }: { c: Category; children: Category[]; light?: boolean }) {
+export function MegaItem({ c, children: kids, light, boutique }: { c: Category; children: Category[]; light?: boolean; boutique?: boolean }) {
   const { t } = useT();
   const link = ({ isActive }: { isActive: boolean }) =>
-    clsx('relative inline-flex h-16 items-center gap-1 text-[13.5px] font-medium transition-colors', light ? (isActive ? 'text-white' : 'text-white/85 hover:text-white') : isActive ? 'text-fg' : 'text-fg-2 hover:text-fg');
+    clsx(
+      'relative inline-flex items-center gap-1 transition-colors',
+      boutique ? 'h-12 text-[12.5px] font-medium tracking-[0.14em] uppercase' : 'h-16 text-[13.5px] font-medium',
+      light ? (isActive ? 'text-white' : 'text-white/85 hover:text-white') : isActive ? 'text-fg' : 'text-fg-2 hover:text-fg',
+    );
   if (!kids.length)
     return (
       <NavLink to={`/c/${c.slug}`} className={link}>
@@ -239,6 +265,7 @@ export function Header({ overlay, minimal }: { overlay?: boolean; minimal?: bool
               >
                 <User className="size-[20px]" strokeWidth={1.6} />
               </Link>
+              <WishlistLink light={light} className="max-sm:hidden" />
               <CartButton light={light} />
             </>
           )}
@@ -309,6 +336,11 @@ export function MenuSheet() {
           <li>
             <Link to="/account" className="flex items-center gap-3 py-2">
               <User className="size-4 text-muted" aria-hidden /> {me.data ? t('Ο λογαριασμός μου') : t('Σύνδεση / Εγγραφή')}
+            </Link>
+          </li>
+          <li>
+            <Link to="/wishlist" className="flex items-center gap-3 py-2">
+              <Heart className="size-4 text-muted" aria-hidden /> {t('Αγαπημένα')}
             </Link>
           </li>
           {INFO.filter(([k]) => s.pages?.[k]).map(([k, label]) => (

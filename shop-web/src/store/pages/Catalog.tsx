@@ -166,7 +166,7 @@ export function Catalog() {
       {subs.length > 0 && (
         <div className="-mx-4 mt-8 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0 [&::-webkit-scrollbar]:hidden">
           {subs.map((s) => (
-            <Link key={s.slug} to={`/c/${s.slug}`} className="shrink-0 rounded-full border border-line-strong px-4 py-2 text-[13.5px] whitespace-nowrap transition-colors hover:border-fg hover:bg-fg hover:text-bg">
+            <Link key={s.slug} to={`/c/${s.slug}`} className="shrink-0 rounded-[var(--radius-btn)] border border-line-strong px-4 py-2 text-[13.5px] whitespace-nowrap transition-colors hover:border-fg hover:bg-fg hover:text-bg">
               {s.name} <span className="ml-1 text-muted tabular">{s.products}</span>
             </Link>
           ))}
@@ -179,14 +179,14 @@ export function Catalog() {
             {t('Φίλτρα')}
           </Btn>
           {chips.map((c) => (
-            <button key={c.label} type="button" onClick={() => set(c.clear)} className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-fg/[0.06] px-3 py-1.5 text-[13px] transition-colors hover:bg-fg/10" aria-label={t('Αφαίρεση φίλτρου: {label}', { label: c.label })}>
+            <button key={c.label} type="button" onClick={() => set(c.clear)} className="inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-btn)] bg-fg/[0.06] px-3 py-1.5 text-[13px] transition-colors hover:bg-fg/10" aria-label={t('Αφαίρεση φίλτρου: {label}', { label: c.label })}>
               {c.label} <X className="size-3.5" aria-hidden />
             </button>
           ))}
         </div>
         <label className="flex shrink-0 items-center gap-2 text-[13px] text-fg-2">
           <span className="hidden sm:inline">{t('Ταξινόμηση')}</span>
-          <select value={sort} onChange={(e) => set({ sort: e.target.value })} className="h-9 rounded-full border border-line-strong bg-surface pr-8 pl-3 text-[13px] text-fg focus:border-fg focus:outline-none" aria-label={t('Ταξινόμηση')}>
+          <select value={sort} onChange={(e) => set({ sort: e.target.value })} className="h-9 rounded-[var(--radius-btn)] border border-line-strong bg-surface pr-8 pl-3 text-[13px] text-fg focus:border-fg focus:outline-none" aria-label={t('Ταξινόμηση')}>
             {q && <option value="relevance">{t('Σχετικότητα')}</option>}
             <option value="newest">{t('Νεότερα')}</option>
             <option value="price_asc">{t('Τιμή: χαμηλή → υψηλή')}</option>

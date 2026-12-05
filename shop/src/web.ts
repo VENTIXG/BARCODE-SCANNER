@@ -25,7 +25,7 @@ const jsonLd = (o: unknown) => JSON.stringify(o).replace(/</g, '\\u003c');
 
 
 /** Pages nobody should find through a search engine. */
-const PRIVATE = /^\/(admin|cart|checkout|account|order)(\/|$)/;
+const PRIVATE = /^\/(admin|cart|checkout|account|order|wishlist)(\/|$)/;
 
 export function mountWeb(app: Express) {
   const indexFile = path.join(webDist, 'index.html');
@@ -35,7 +35,7 @@ export function mountWeb(app: Express) {
     const s = await getSettings(getDb());
     res.type('text/plain').set('Cache-Control', 'public, max-age=3600');
     if (s.storeMode !== 'open') return res.send('User-agent: *\nDisallow: /\n');
-    res.send(['User-agent: *', 'Disallow: /admin', 'Disallow: /cart', 'Disallow: /checkout', 'Disallow: /account', 'Disallow: /order', 'Disallow: /api/', `Sitemap: ${await publicBase(getDb(), req)}/sitemap.xml`, ''].join('\n'));
+    res.send(['User-agent: *', 'Disallow: /admin', 'Disallow: /cart', 'Disallow: /checkout', 'Disallow: /account', 'Disallow: /order', 'Disallow: /wishlist', 'Disallow: /api/', `Sitemap: ${await publicBase(getDb(), req)}/sitemap.xml`, ''].join('\n'));
   });
 
   app.get('/sitemap.xml', async (req, res) => {
@@ -138,9 +138,9 @@ export function mountWeb(app: Express) {
         (noindex ? '<meta name="robots" content="noindex, nofollow">' : '') +
         `<meta property="og:site_name" content="${esc(s.storeName)}">` +
         extra;
-      // The shop's colour and light/dark choice on <html> itself: the first paint is already right.
+      // The shop's colour, light/dark choice and design on <html> itself: the first paint is already right.
       const look = s.appearance;
-      const htmlTag = `<html lang="el" data-default-theme="${esc(look.theme)}" style="--brand:${esc(look.accent)};--brand-contrast:${contrastOn(look.accent)}">`;
+      const htmlTag = `<html lang="el" data-default-theme="${esc(look.theme)}" data-template="${esc(look.template)}" style="--brand:${esc(look.accent)};--brand-contrast:${contrastOn(look.accent)}">`;
       res
         .status(status)
         .set('Cache-Control', 'no-cache')

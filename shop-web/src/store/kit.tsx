@@ -14,7 +14,8 @@ import { useT } from './i18n';
 
 type Look = 'ink' | 'accent' | 'outline' | 'ghost' | 'light' | 'glass';
 const looks: Record<Look, string> = {
-  ink: 'bg-fg text-bg hover:bg-fg/88 shadow-[0_1px_0_0_rgb(255_255_255/0.08)_inset]',
+  /** The main button: dark, or the shop's colour in the boutique design (index.css). */
+  ink: 'bg-[var(--ink)] text-[var(--on-ink)] hover:bg-[var(--ink-hover)] shadow-[0_1px_0_0_rgb(255_255_255/0.08)_inset]',
   accent: 'bg-accent text-on-accent hover:bg-accent-hover',
   outline: 'border border-line-strong bg-transparent text-fg hover:border-fg',
   ghost: 'text-fg-2 hover:bg-surface-2 hover:text-fg',
@@ -37,7 +38,7 @@ export const Btn = forwardRef<HTMLButtonElement, BtnProps>(function Btn({ look =
       type={type}
       disabled={disabled || loading}
       className={clsx(
-        'relative inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-medium tracking-[-0.01em] whitespace-nowrap select-none',
+        'relative inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-btn)] font-medium tracking-[var(--btn-track)] [text-transform:var(--btn-case)] whitespace-nowrap select-none',
         'transition-[background-color,border-color,color,transform,box-shadow] duration-200 active:scale-[0.98]',
         'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:pointer-events-none disabled:opacity-45',
         looks[look],
@@ -55,7 +56,7 @@ export const Btn = forwardRef<HTMLButtonElement, BtnProps>(function Btn({ look =
 /** A link that looks like a button (classes only, for <Link>). */
 export const btnClass = (look: Look = 'ink', size: keyof typeof sizes = 'md', extra = '') =>
   clsx(
-    'inline-flex shrink-0 items-center justify-center gap-2 rounded-full font-medium tracking-[-0.01em] whitespace-nowrap transition-[background-color,border-color,color,transform] duration-200 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
+    'inline-flex shrink-0 items-center justify-center gap-2 rounded-[var(--radius-btn)] font-medium tracking-[var(--btn-track)] [text-transform:var(--btn-case)] whitespace-nowrap transition-[background-color,border-color,color,transform] duration-200 active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent',
     looks[look],
     sizes[size],
     extra,
@@ -314,14 +315,14 @@ export function Marquee({ items, className, seconds = 40 }: { items: ReactNode[]
 export function Stepper({ value, min = 1, max, onChange, label, small }: { value: number; min?: number; max: number; onChange: (n: number) => void; label: string; small?: boolean }) {
   const { t } = useT();
   return (
-    <div className={clsx('inline-flex items-center rounded-full border border-line-strong', small ? 'h-9' : 'h-12')} role="group" aria-label={label}>
-      <button type="button" className={clsx('flex h-full items-center justify-center rounded-l-full text-fg-2 transition-colors hover:text-fg disabled:opacity-30', small ? 'w-8' : 'w-11')} disabled={value <= min} onClick={() => onChange(value - 1)} aria-label={t('Λιγότερα')}>
+    <div className={clsx('inline-flex items-center overflow-hidden rounded-[var(--radius-btn)] border border-line-strong', small ? 'h-9' : 'h-12')} role="group" aria-label={label}>
+      <button type="button" className={clsx('flex h-full items-center justify-center text-fg-2 transition-colors hover:text-fg disabled:opacity-30', small ? 'w-8' : 'w-11')} disabled={value <= min} onClick={() => onChange(value - 1)} aria-label={t('Λιγότερα')}>
         <Minus className="size-3.5" />
       </button>
       <span className={clsx('text-center font-medium tabular', small ? 'w-6 text-sm' : 'w-8')} aria-live="polite">
         {value}
       </span>
-      <button type="button" className={clsx('flex h-full items-center justify-center rounded-r-full text-fg-2 transition-colors hover:text-fg disabled:opacity-30', small ? 'w-8' : 'w-11')} disabled={value >= max} onClick={() => onChange(value + 1)} aria-label={t('Περισσότερα')}>
+      <button type="button" className={clsx('flex h-full items-center justify-center text-fg-2 transition-colors hover:text-fg disabled:opacity-30', small ? 'w-8' : 'w-11')} disabled={value >= max} onClick={() => onChange(value + 1)} aria-label={t('Περισσότερα')}>
         <Plus className="size-3.5" />
       </button>
     </div>

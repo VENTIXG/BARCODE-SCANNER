@@ -8,6 +8,8 @@ export interface SiteImage {
   height: number;
   widths: number[];
 }
+/** The storefront's design (Appearance): calm and editorial, or fashion. */
+export type Template = 'atelier' | 'boutique';
 export interface Appearance {
   accent: string;
   headline: string;
@@ -15,6 +17,7 @@ export interface Appearance {
   cta: string;
   announcement: string;
   theme: 'light' | 'dark' | 'system';
+  template: Template;
   instagram: string;
   facebook: string;
   tiktok: string;

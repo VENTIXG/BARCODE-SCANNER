@@ -109,7 +109,7 @@ export function OrderPage() {
           <h1 className="font-display text-[clamp(32px,4.6vw,56px)] leading-none font-light tracking-[-0.03em]">{t('Παραγγελία {number}', { number: d.number })}</h1>
           <p className="mt-3 text-fg-2">{onDay(d.created_at)}</p>
         </div>
-        <span className="rounded-full bg-accent-soft px-4 py-2 text-sm font-medium text-accent">{t(STATUS[d.status] ?? d.status)}</span>
+        <span className="rounded-[var(--radius-btn)] bg-accent-soft px-4 py-2 text-sm font-medium text-accent">{t(STATUS[d.status] ?? d.status)}</span>
       </div>
       <Timeline status={d.status} />
 

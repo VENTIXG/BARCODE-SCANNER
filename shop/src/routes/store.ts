@@ -56,6 +56,8 @@ storeRouter.get('/brands', async (_req, res) => {
 });
 
 storeRouter.get('/settings', async (_req, res) => {
+  // The look (design, colour, pictures) must follow a change in the admin at once: always asked again.
+  res.set('Cache-Control', 'no-cache');
   const db = getDb();
   const s = await getSettings(db);
   // The lowest "free shipping from" of the active ways of shipping, for the banner and the cart.
